@@ -2,13 +2,12 @@ import KyoShared
 import SwiftUI
 import UIKit
 
-/// Main KyoSign-style Library screen dedicated to servers (occupying the majority of the viewport).
+/// Main KyoSign-style screen dedicated to servers (majority of viewport).
 struct ServersView: View {
     @Environment(VPNStore.self) private var store
     @State private var search = ""
-    @State private var addSheetMode: AddServerSheet.Mode?
+    @State private var showingAddSheet = false
     @State private var collapsedSections: Set<String> = []
-    @State private var configPreviewNode: ServerNode?
 
     private var filteredNodes: [ServerNode] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -34,34 +33,30 @@ struct ServersView: View {
 
     var body: some View {
         NavigationStack {
-            serversList
-                .scrollDisabled(isEmpty)
-                .scrollDismissesKeyboard(.immediately)
-                .overlay {
-                    if isEmpty {
-                        emptyState
-                    }
+            Group {
+                if isEmpty {
+                    emptyState
+                } else {
+                    serversList
+                        .searchable(
+                            text: $search,
+                            placement: .navigationBarDrawer(displayMode: .automatic),
+                            prompt: "Поиск"
+                        )
+                        .refreshable {
+                            if !store.subscriptions.isEmpty {
+                                await store.refreshAllSubscriptions()
+                            } else {
+                                await store.testAllLatencies()
+                            }
+                        }
                 }
-                .navigationTitle("Серверы")
-                .searchable(
-                    text: $search,
-                    placement: .navigationBarDrawer(displayMode: .automatic),
-                    prompt: "Поиск"
-                )
-                .toolbar { toolbarContent }
-                .refreshable {
-                    if !store.subscriptions.isEmpty {
-                        await store.refreshAllSubscriptions()
-                    } else if !store.nodes.isEmpty {
-                        await store.testAllLatencies()
-                    }
-                }
-                .sheet(item: $addSheetMode) { mode in
-                    AddServerSheet(initialMode: mode)
-                }
-                .sheet(item: $configPreviewNode) { node in
-                    ConfigPreviewSheet(node: node, configJSON: store.generatedConfigPreview(for: node))
-                }
+            }
+            .navigationTitle("Серверы")
+            .toolbar { toolbarContent }
+            .sheet(isPresented: $showingAddSheet) {
+                AddServerSheet()
+            }
         }
     }
 
@@ -78,25 +73,14 @@ struct ServersView: View {
                         Image(systemName: "bolt.horizontal")
                     }
                 }
-                .accessibilityLabel("Проверить пинг всех серверов")
+                .accessibilityLabel("Проверить задержку")
             }
         }
 
         ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Button("Из буфера обмена", systemImage: "doc.on.clipboard") {
-                    pasteFromClipboard()
-                }
-                Button("Ссылка или JSON", systemImage: "plus.square") {
-                    addSheetMode = .linkOrJSON
-                }
-                Button("Добавить подписку", systemImage: "link") {
-                    addSheetMode = .subscription
-                }
-            } label: {
-                Image(systemName: "plus")
+            Button("Добавить", systemImage: "plus") {
+                showingAddSheet = true
             }
-            .accessibilityLabel("Добавить сервер или подписку")
         }
     }
 
@@ -104,18 +88,18 @@ struct ServersView: View {
         ContentUnavailableView {
             Label("Нет серверов", systemImage: "server.rack")
         } description: {
-            Text("Вставьте ссылку VLESS, Hysteria2, Trojan, Shadowsocks, TUIC или URL подписки.")
+            Text("Добавьте сервер или подписку для подключения.")
         } actions: {
-            Button("Из буфера") { pasteFromClipboard() }
-                .buttonStyle(.glass)
-            Button("Добавить") { addSheetMode = .linkOrJSON }
-                .buttonStyle(.glassProminent)
+            Button("Добавить") {
+                showingAddSheet = true
+            }
+            .buttonStyle(.glassProminent)
         }
     }
 
     private var serversList: some View {
         List {
-            if !isEmpty && filteredNodes.isEmpty && !search.isEmpty {
+            if filteredNodes.isEmpty && !search.isEmpty {
                 ContentUnavailableView.search(text: search)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -148,7 +132,7 @@ struct ServersView: View {
             if !manualNodes.isEmpty {
                 let key = "manual"
                 let isExpanded = !collapsedSections.contains(key)
-                let title = store.subscriptions.isEmpty ? "Доступные" : "Вручную"
+                let title = store.subscriptions.isEmpty ? "Серверы" : "Вручную"
 
                 ServerSectionHeader(
                     title: title,
@@ -167,6 +151,7 @@ struct ServersView: View {
             }
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.immediately)
     }
 
     @ViewBuilder
@@ -188,7 +173,6 @@ struct ServersView: View {
                             await store.toggleConnection()
                         }
                     },
-                    onShowConfig: { configPreviewNode = node },
                     onCopyURI: {
                         if let uri = node.originalURI {
                             UIPasteboard.general.string = uri
@@ -229,32 +213,8 @@ struct ServersView: View {
             }
         }
     }
-
-    private func pasteFromClipboard() {
-        guard let text = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty else {
-            addSheetMode = .linkOrJSON
-            return
-        }
-        if text.hasPrefix("https://") || text.hasPrefix("http://") {
-            Task {
-                do {
-                    _ = try await store.addSubscription(name: "", urlString: text)
-                } catch {
-                    store.activeError = error.localizedDescription
-                }
-            }
-        } else {
-            do {
-                _ = try store.importNodes(from: text)
-            } catch {
-                store.activeError = error.localizedDescription
-            }
-        }
-    }
 }
 
-/// Collapsible section header matching KyoSign's LibrarySectionHeader rhythm.
 private struct ServerSectionHeader: View {
     let title: String
     let count: Int
@@ -301,7 +261,6 @@ private struct ServerSectionHeader: View {
     }
 }
 
-/// Clean KyoSign-style 2-line server row: 40×40 protocol badge, title + endpoint, and compact 26pt latency pill.
 private struct ServerRow: View {
     let node: ServerNode
     let isSelected: Bool
@@ -310,7 +269,6 @@ private struct ServerRow: View {
     let onSelect: () -> Void
     let onPing: () -> Void
     let onToggleConnect: () -> Void
-    let onShowConfig: () -> Void
     let onCopyURI: () -> Void
     let onDelete: () -> Void
 
@@ -327,14 +285,10 @@ private struct ServerRow: View {
     }
 
     private var subtitle: String {
-        var parts = [node.proto.displayName]
-        if let sec = node.securityTag {
-            parts.append(sec)
+        if node.proto == .customJSON {
+            return "Конфигурация"
         }
-        if node.proto != .customJSON {
-            parts.append(node.endpointDescription)
-        }
-        return parts.joined(separator: "  ")
+        return "\(node.proto.displayName)  \(node.server)"
     }
 
     var body: some View {
@@ -358,7 +312,6 @@ private struct ServerRow: View {
                     Text(subtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .monospacedDigit()
                         .lineLimit(1)
                 }
 
@@ -375,7 +328,6 @@ private struct ServerRow: View {
         .contextMenu {
             Button(isConnectedHere ? "Отключить" : "Подключиться", systemImage: isConnectedHere ? "stop.circle" : "power", action: onToggleConnect)
             Button("Проверить пинг", systemImage: "bolt", action: onPing)
-            Button("Конфиг sing-box", systemImage: "doc.text", action: onShowConfig)
             if node.originalURI != nil {
                 Button("Скопировать ссылку", systemImage: "doc.on.doc", action: onCopyURI)
             }
@@ -420,7 +372,7 @@ private struct ServerRow: View {
         if isPinging {
             ProgressView()
                 .controlSize(.mini)
-                .frame(width: 54, height: 26)
+                .frame(width: 52, height: 26)
                 .background(Color(.tertiarySystemFill), in: Capsule())
         } else if let ms = node.latencyMs {
             Button(action: onPing) {
@@ -430,55 +382,21 @@ private struct ServerRow: View {
                     .lineLimit(1)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
-                    .frame(minWidth: 54, minHeight: 26, maxHeight: 26)
+                    .frame(minWidth: 52, minHeight: 26, maxHeight: 26)
                     .background(Appearance.latencyColor(ms), in: Capsule())
             }
             .buttonStyle(PressScaleButtonStyle())
             .accessibilityLabel("Пинг \(node.name): \(ms) миллисекунд")
         } else {
             Button(action: onPing) {
-                Text("Пинг")
+                Text("—")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .frame(minWidth: 54, minHeight: 26, maxHeight: 26)
+                    .frame(minWidth: 44, minHeight: 26, maxHeight: 26)
                     .background(Color(.tertiarySystemFill), in: Capsule())
             }
             .buttonStyle(PressScaleButtonStyle())
             .accessibilityLabel("Проверить пинг \(node.name)")
         }
-    }
-}
-
-private struct ConfigPreviewSheet: View {
-    let node: ServerNode
-    let configJSON: String
-
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                Text(configJSON)
-                    .font(.system(.caption, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-                    .padding(16)
-            }
-            .navigationTitle(node.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Копировать") {
-                        UIPasteboard.general.string = configJSON
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Готово") { dismiss() }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 }

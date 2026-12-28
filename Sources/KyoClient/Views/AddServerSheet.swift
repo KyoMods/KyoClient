@@ -1,16 +1,15 @@
 import KyoShared
 import SwiftUI
-import UIKit
 
 struct AddServerSheet: View {
     enum Mode: String, CaseIterable, Identifiable {
-        case linkOrJSON
+        case link
         case subscription
 
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .linkOrJSON: return "Ссылка или JSON"
+            case .link: return "Ссылка"
             case .subscription: return "Подписка"
             }
         }
@@ -19,15 +18,18 @@ struct AddServerSheet: View {
     @Environment(VPNStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
-    @State private var mode: Mode
+    @State private var mode: Mode = .link
     @State private var rawInput = ""
     @State private var subName = ""
     @State private var subURL = ""
     @State private var isSubmitting = false
     @State private var localError: String?
 
-    init(initialMode: Mode = .linkOrJSON) {
-        _mode = State(initialValue: initialMode)
+    private var canSubmit: Bool {
+        if mode == .link {
+            return !rawInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return !subURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
@@ -42,35 +44,25 @@ struct AddServerSheet: View {
                     .pickerStyle(.segmented)
                 }
 
-                if mode == .linkOrJSON {
+                if mode == .link {
                     Section {
                         TextEditor(text: $rawInput)
-                            .font(.system(.footnote, design: .monospaced))
-                            .frame(minHeight: 150)
+                            .font(.system(.subheadline, design: .monospaced))
+                            .frame(minHeight: 140)
                             .writingToolsBehavior(.disabled)
-                        Button("Вставить из буфера", systemImage: "doc.on.clipboard") {
-                            if let clip = UIPasteboard.general.string {
-                                rawInput = clip
-                            }
-                        }
                     } header: {
-                        Text("Конфигурация")
+                        Text("Ссылка или конфиг")
                     } footer: {
-                        Text("Поддерживаются vless://, vmess://, trojan://, ss://, hysteria2://, hy2://, tuic://, списки в base64 и готовый JSON sing-box.")
+                        Text("Вставьте ссылку сервера или конфигурацию sing-box.")
                     }
                 } else {
                     Section("Подписка") {
-                        TextField("Название (необязательно)", text: $subName)
-                        TextField("https://example.com/sub", text: $subURL)
+                        TextField("Название", text: $subName)
+                        TextField("https://", text: $subURL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
                             .writingToolsBehavior(.disabled)
-                        Button("Вставить URL из буфера", systemImage: "doc.on.clipboard") {
-                            if let clip = UIPasteboard.general.string {
-                                subURL = clip
-                            }
-                        }
                     }
                 }
 
@@ -95,10 +87,10 @@ struct AddServerSheet: View {
                         if isSubmitting {
                             ProgressView()
                         } else {
-                            Text("Сохранить").fontWeight(.semibold)
+                            Text("Добавить").fontWeight(.semibold)
                         }
                     }
-                    .disabled(isSubmitting || (mode == .linkOrJSON ? rawInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty : subURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                    .disabled(isSubmitting || !canSubmit)
                 }
             }
         }
@@ -112,7 +104,7 @@ struct AddServerSheet: View {
         defer { isSubmitting = false }
 
         do {
-            if mode == .linkOrJSON {
+            if mode == .link {
                 _ = try store.importNodes(from: rawInput)
             } else {
                 _ = try await store.addSubscription(name: subName, urlString: subURL)

@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct AboutView: View {
+    let iconManager: AppIconManager
+
     @Environment(\.openURL) private var openURL
 
     static let githubURL = URL(string: "https://github.com/KyoMods/KyoClient")!
@@ -18,8 +20,8 @@ struct AboutView: View {
     private let credits: [Credit] = [
         .init(name: "nurssssky", role: "Разработчик", githubUser: "nurssssky", url: URL(string: "https://github.com/nurssssky")!),
         .init(name: "KyoMods", role: "KyoClient", githubUser: "KyoMods", url: URL(string: "https://github.com/KyoMods/KyoClient")!),
-        .init(name: "sing-box", role: "Туннельное ядро (Libbox v1.14.11)", githubUser: "SagerNet", url: URL(string: "https://github.com/SagerNet/sing-box")!),
-        .init(name: "Xray-core", role: "Следующее ядро (LibXray v26.12.22)", githubUser: "XTLS", url: URL(string: "https://github.com/XTLS/Xray-core")!),
+        .init(name: "sing-box", role: "Ядро (Libbox v1.14.11)", githubUser: "SagerNet", url: URL(string: "https://github.com/SagerNet/sing-box")!),
+        .init(name: "Xray-core", role: "Ядро (скоро)", githubUser: "XTLS", url: URL(string: "https://github.com/XTLS/Xray-core")!),
     ]
 
     private var versionText: String {
@@ -31,17 +33,25 @@ struct AboutView: View {
     var body: some View {
         Form {
             Section {
-                VStack(spacing: 6) {
+                VStack(spacing: 8) {
+                    KyoClientIconThumbnail(
+                        icon: iconManager.selected,
+                        image: iconManager.image(for: iconManager.selected),
+                        size: 72
+                    )
+                    .padding(.bottom, 2)
+
                     Text("KyoClient")
                         .font(.largeTitle.bold())
                         .foregroundStyle(.tint)
+
                     Text(versionText)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .padding(.vertical, 6)
             }
             .listRowBackground(Color.clear)
 
@@ -96,7 +106,7 @@ struct AboutView: View {
                 Button {
                     openURL(Self.githubURL)
                 } label: {
-                    Label("GitHub репозиторий", systemImage: "safari")
+                    Label("GitHub", systemImage: "safari")
                 }
                 Button {
                     openURL(Self.issuesURL)

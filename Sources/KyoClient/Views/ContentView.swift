@@ -3,6 +3,8 @@ import UIKit
 
 struct ContentView: View {
     @Environment(VPNStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var iconManager = AppIconManager()
     @AppStorage(Appearance.styleKey) private var styleRaw = UIUserInterfaceStyle.unspecified.rawValue
     @AppStorage(Appearance.tintKey) private var tintHex = Appearance.defaultTintHex
 
@@ -21,7 +23,7 @@ struct ContentView: View {
             }
 
             Tab("Настройки", systemImage: "gearshape", value: VPNStore.Tab.settings) {
-                SettingsView()
+                SettingsView(iconManager: iconManager)
                     .smoothTabTransitions()
             }
         }
@@ -32,6 +34,12 @@ struct ContentView: View {
         .preferredColorScheme(Appearance.colorScheme(for: styleRaw))
         .onAppear {
             Appearance.applyToWindows(styleRaw: styleRaw, tintHex: tintHex)
+            iconManager.sync()
+        }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active {
+                iconManager.sync()
+            }
         }
         .onChange(of: styleRaw) { _, newValue in
             Appearance.applyToWindows(styleRaw: newValue, tintHex: tintHex)

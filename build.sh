@@ -46,6 +46,9 @@ if not (has_provider and has_libbox):
     sys.exit("ERROR: KyoTunnel executable is missing linked provider/Libbox symbols!")
 PY
 
+# Bundle primary + alternate KyoClient app icons and verify Info.plist references
+python3 "$ROOT/icon.py" add "$APP_DIR"
+
 echo "==> Packaging KyoClient.ipa..."
 rm -rf "$ROOT/xtool/Payload" "$ROOT/KyoClient.ipa"
 mkdir -p "$ROOT/xtool/Payload"

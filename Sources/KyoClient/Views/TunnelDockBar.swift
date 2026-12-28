@@ -42,7 +42,7 @@ struct TunnelDockBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             connectButton
 
             divider
@@ -53,7 +53,7 @@ struct TunnelDockBar: View {
 
             speedButton
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 44)
         .sensoryFeedback(.impact(weight: .medium), trigger: store.connectionState)
     }

@@ -9,39 +9,6 @@ struct RoutingView: View {
 
         NavigationStack {
             Form {
-                Section("Ядро") {
-                    ForEach(VPNCoreKind.allCases) { core in
-                        Button {
-                            store.selectCore(core)
-                        } label: {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(core.displayName)
-                                        .foregroundStyle(.primary)
-                                    Text(core.summary)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if store.settings.core == core && core.isImplemented {
-                                    Text(core.versionLabel)
-                                        .font(.caption)
-                                        .monospacedDigit()
-                                        .foregroundStyle(.secondary)
-                                    Image(systemName: "checkmark")
-                                        .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(.tint)
-                                } else {
-                                    Text("Скоро")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .disabled(!core.isImplemented)
-                    }
-                }
-
                 Section {
                     Picker("Режим", selection: $bindableStore.settings.routingMode) {
                         ForEach(RoutingMode.allCases) { mode in
@@ -50,14 +17,8 @@ struct RoutingView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    Toggle("Обход локальной сети (LAN)", isOn: $bindableStore.settings.bypassLAN)
-                    Toggle("Обход .ru / .рф напрямую", isOn: $bindableStore.settings.bypassLocalRU)
-                    Toggle("Sniffing протоколов", isOn: $bindableStore.settings.enableSniffing)
-                    Toggle("IPv6", isOn: $bindableStore.settings.enableIPv6)
-                    Stepper(value: $bindableStore.settings.mtu, in: 1280...1500, step: 20) {
-                        LabeledContent("MTU", value: "\(store.settings.mtu)")
-                            .monospacedDigit()
-                    }
+                    Toggle("Обход локальной сети", isOn: $bindableStore.settings.bypassLAN)
+                    Toggle("Сайты .ru напрямую", isOn: $bindableStore.settings.bypassLocalRU)
                 } header: {
                     Text("Маршрутизация")
                 } footer: {
@@ -72,30 +33,42 @@ struct RoutingView: View {
                     }
 
                     if store.settings.dnsPreset == .custom {
-                        TextField("1.1.1.1 или https://dns.example/dns-query", text: $bindableStore.settings.customDNSServer)
+                        TextField("1.1.1.1 или https://…", text: $bindableStore.settings.customDNSServer)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .onSubmit {
                                 Task { await store.reloadActiveConfigIfConnected() }
                             }
-                    } else {
-                        LabeledContent("Адрес", value: store.settings.dnsPreset.displayAddress)
-                            .font(.subheadline)
-                            .monospacedDigit()
                     }
                 }
 
-                Section("Сессия") {
-                    LabeledContent("Статус", value: store.connectionState.title)
-                    LabeledContent("Время", value: store.currentUptimeText)
-                        .monospacedDigit()
-                    LabeledContent("Загрузка", value: "\(ByteFormat.rate(store.stats.downlinkRate))  (\(ByteFormat.bytes(store.stats.downlinkTotal)))")
-                        .monospacedDigit()
-                    LabeledContent("Отдача", value: "\(ByteFormat.rate(store.stats.uplinkRate))  (\(ByteFormat.bytes(store.stats.uplinkTotal)))")
-                        .monospacedDigit()
-                    if store.stats.memoryBytes > 0 {
-                        LabeledContent("Память ядра", value: ByteFormat.bytes(store.stats.memoryBytes))
-                            .monospacedDigit()
+                Section("Ядро") {
+                    ForEach(VPNCoreKind.allCases) { core in
+                        Button {
+                            store.selectCore(core)
+                        } label: {
+                            HStack {
+                                Text(core.displayName)
+                                    .foregroundStyle(core.isImplemented ? .primary : .secondary)
+                                Spacer()
+                                if store.settings.core == core && core.isImplemented {
+                                    Image(systemName: "checkmark")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(.tint)
+                                } else {
+                                    Text("Скоро")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .disabled(!core.isImplemented)
+                    }
+                }
+
+                Section {
+                    NavigationLink("Расширенные параметры") {
+                        AdvancedRoutingView()
                     }
                 }
             }
@@ -107,5 +80,40 @@ struct RoutingView: View {
                 }
             }
         }
+    }
+}
+
+private struct AdvancedRoutingView: View {
+    @Environment(VPNStore.self) private var store
+
+    var body: some View {
+        @Bindable var bindableStore = store
+
+        Form {
+            Section("Туннель") {
+                Toggle("Sniffing протоколов", isOn: $bindableStore.settings.enableSniffing)
+                Toggle("IPv6", isOn: $bindableStore.settings.enableIPv6)
+                Stepper(value: $bindableStore.settings.mtu, in: 1280...1500, step: 20) {
+                    LabeledContent("MTU", value: "\(store.settings.mtu)")
+                        .monospacedDigit()
+                }
+            }
+
+            Section("Текущая сессия") {
+                LabeledContent("Статус", value: store.connectionState.title)
+                LabeledContent("Время", value: store.currentUptimeText)
+                    .monospacedDigit()
+                LabeledContent("Загрузка", value: "\(ByteFormat.rate(store.stats.downlinkRate)) (\(ByteFormat.bytes(store.stats.downlinkTotal)))")
+                    .monospacedDigit()
+                LabeledContent("Отдача", value: "\(ByteFormat.rate(store.stats.uplinkRate)) (\(ByteFormat.bytes(store.stats.uplinkTotal)))")
+                    .monospacedDigit()
+                if store.stats.memoryBytes > 0 {
+                    LabeledContent("Память", value: ByteFormat.bytes(store.stats.memoryBytes))
+                        .monospacedDigit()
+                }
+            }
+        }
+        .navigationTitle("Расширенные")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
