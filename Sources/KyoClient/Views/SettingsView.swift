@@ -6,7 +6,18 @@ struct SettingsView: View {
     let iconManager: AppIconManager
 
     @AppStorage(SubscriptionRequest.enabledKey) private var sendHWID = true
+    @AppStorage(SubscriptionRequest.randomizeKey) private var randomizeHWID = true
     @State private var showResetConfirm = false
+
+    private var hwidFooterText: String {
+        guard sendHWID else {
+            return "Запросы подписок отправляются без ID, модели и версии iOS. Некоторые сервисы требуют HWID."
+        }
+        if randomizeHWID {
+            return "Для каждой подписки создаётся свой случайный ID, модель и версия iOS. При обновлении они сохраняются."
+        }
+        return "Для всех подписок передаётся постоянный ID и данные этого устройства."
+    }
 
     private var coreLocked: Bool {
         store.connectionState.isActive || store.connectionState.isBusy || store.isPreparingTunnel
@@ -88,10 +99,11 @@ struct SettingsView: View {
 
             Section {
                 Toggle("Передавать HWID", isOn: $sendHWID)
+                if sendHWID {
+                    Toggle("Случайный HWID", isOn: $randomizeHWID)
+                }
             } footer: {
-                Text(sendHWID
-                     ? "Для каждого сервера подписки KyoClient создаёт случайный ID, модель и версию iOS. При обновлении они сохраняются."
-                     : "Запросы подписок отправляются без ID, модели и версии iOS. Некоторые сервисы требуют HWID.")
+                Text(hwidFooterText)
             }
 
             if !store.subscriptions.isEmpty {

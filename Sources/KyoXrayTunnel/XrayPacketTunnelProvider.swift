@@ -2,9 +2,11 @@ import Darwin
 import Foundation
 import KyoShared
 import NetworkExtension
+import OSLog
 
 @objc(KyoXrayPacketTunnelProvider)
 public final class XrayPacketTunnelProvider: NEPacketTunnelProvider {
+    private static let logger = Logger(subsystem: "app.kyoclient.xray-tunnel", category: "tunnel")
     private let stateLock = NSLock()
     private let serviceQueue = DispatchQueue(label: "app.kyoclient.xray-tunnel.service")
     private var startedAt: Date?
@@ -134,35 +136,38 @@ public final class XrayPacketTunnelProvider: NEPacketTunnelProvider {
         let networkSettings = makeNetworkSettings(for: settings)
         try setNetworkSettingsSync(networkSettings)
 
-        guard let tunFD = packetFlow.value(forKeyPath: "socket.fileDescriptor") as? Int32, tunFD >= 0 else {
+        guard let tunFD = resolveTunnelFileDescriptor() else {
             throw makeError("Не удалось получить файловый дескриптор TUN для Xray.")
         }
+        Self.logger.notice("Resolved utun fd=\(tunFD.fd, privacy: .public) name=\(tunFD.name, privacy: .public)")
 
         let runtimeJSON = try XrayConfigBuilder.injectingRuntimeOptions(
             into: baseConfig,
-            tunFD: tunFD,
+            tunFD: tunFD.fd,
             errorLogPath: logPath,
             overrideProxyOutbound: convertedOutbound
         )
-        setenv(XrayConfigBuilder.tunFDEnvKey, "\(tunFD)", 1)
+        setenv(XrayConfigBuilder.tunFDEnvKey, "\(tunFD.fd)", 1)
         try LibXrayBridge.runXray(configJSON: runtimeJSON)
 
         stateLock.withLock {
             self.activeConfigJSON = baseConfig
             self.activeShareURI = shareURI
-            self.activeTunFD = tunFD
+            self.activeTunFD = tunFD.fd
             self.activeSettings = settings
             self.startedAt = Date()
             self.lastError = nil
         }
 
-        appendLog(level: "info", message: "Xray-core \(LibXrayBridge.xrayVersion()) started")
+        let version = LibXrayBridge.xrayVersion()
+        Self.logger.notice("Xray-core \(version, privacy: .public) started on \(tunFD.name, privacy: .public)")
+        appendLog(level: "info", message: "Xray-core \(version) started (\(tunFD.name))")
     }
 
     private func reload(configJSON: String, shareURI: String?) throws {
         let resolvedURI = shareURI ?? stateLock.withLock { activeShareURI }
-        let tunFD = (packetFlow.value(forKeyPath: "socket.fileDescriptor") as? Int32) ?? stateLock.withLock { activeTunFD }
-        guard tunFD >= 0 else {
+        let cachedFD = stateLock.withLock { activeTunFD }
+        guard let tunFD = resolveTunnelFileDescriptor()?.fd ?? (cachedFD >= 0 ? cachedFD : nil) else {
             throw makeError("TUN дескриптор недоступен для перезапуска Xray.")
         }
 
@@ -278,6 +283,107 @@ public final class XrayPacketTunnelProvider: NEPacketTunnelProvider {
             appendLog(level: "warn", message: "LibXray share link conversion fallback: \(error.localizedDescription)")
             return nil
         }
+    }
+
+    private func resolveTunnelFileDescriptor() -> (fd: Int32, name: String)? {
+        if let raw = packetFlow.value(forKeyPath: "socket.fileDescriptor") as? NSNumber {
+            let fd = raw.int32Value
+            if fd >= 0 {
+                return (fd, utunInterfaceName(for: fd) ?? "utun")
+            }
+        }
+        return scanForUTunFileDescriptor()
+    }
+
+    private func scanForUTunFileDescriptor() -> (fd: Int32, name: String)? {
+        let sysprotoControl: Int32 = 2
+        let afSysControl: UInt16 = 2
+        let ctlIOCGInfo: UInt = 0xC064_4E03 // _IOWR('N', 3, struct ctl_info)
+        let controlName = "com.apple.net.utun_control"
+
+        struct CtlInfo {
+            var ctlID: UInt32 = 0
+            var ctlName: (
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar,
+                CChar, CChar, CChar, CChar, CChar, CChar, CChar, CChar
+            ) = (
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+            )
+        }
+
+        struct SockaddrCtl {
+            var scLen: UInt8 = 0
+            var scFamily: UInt8 = 0
+            var ssSysaddr: UInt16 = 0
+            var scID: UInt32 = 0
+            var scUnit: UInt32 = 0
+            var scReserved: (UInt32, UInt32, UInt32, UInt32, UInt32) = (0, 0, 0, 0, 0)
+        }
+
+        var expectedCtlID: UInt32?
+        var ctlInfo = CtlInfo()
+        withUnsafeMutableBytes(of: &ctlInfo.ctlName) { buf in
+            let utf8 = Array(controlName.utf8)
+            for i in 0..<min(utf8.count, buf.count - 1) {
+                buf[i] = utf8[i]
+            }
+        }
+        let probeFD = socket(AF_SYSTEM, SOCK_DGRAM, sysprotoControl)
+        if probeFD >= 0 {
+            if ioctl(probeFD, ctlIOCGInfo, &ctlInfo) == 0 {
+                expectedCtlID = ctlInfo.ctlID
+            }
+            close(probeFD)
+        }
+
+        let upperBound = min(max(Int32(getdtablesize()), 1024), 4096)
+        for fd in 0..<upperBound {
+            var addr = SockaddrCtl()
+            var len = socklen_t(MemoryLayout<SockaddrCtl>.size)
+            let ok = withUnsafeMutablePointer(to: &addr) { ptr in
+                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                    getpeername(fd, sockPtr, &len)
+                }
+            }
+            guard ok == 0,
+                  addr.scFamily == UInt8(AF_SYSTEM),
+                  addr.ssSysaddr == afSysControl else {
+                continue
+            }
+            if let expectedCtlID, addr.scID != expectedCtlID {
+                continue
+            }
+            if let ifName = utunInterfaceName(for: fd), ifName.hasPrefix("utun") {
+                return (fd, ifName)
+            }
+        }
+        return nil
+    }
+
+    private func utunInterfaceName(for fd: Int32) -> String? {
+        let sysprotoControl: Int32 = 2
+        let utunOptIfName: Int32 = 2
+        var buf = [CChar](repeating: 0, count: Int(IFNAMSIZ))
+        var len = socklen_t(buf.count)
+        guard getsockopt(fd, sysprotoControl, utunOptIfName, &buf, &len) == 0 else {
+            return nil
+        }
+        return String(cString: buf)
     }
 
     private func setNetworkSettingsSync(_ settings: NEPacketTunnelNetworkSettings) throws {
