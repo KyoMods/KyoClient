@@ -2,12 +2,19 @@ import KyoShared
 import SwiftUI
 import UIKit
 
-/// Main KyoSign-style screen dedicated to servers (majority of viewport).
 struct ServersView: View {
     @Environment(VPNStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(Appearance.tintKey) private var tintHex = Appearance.defaultTintHex
+    let iconManager: AppIconManager
+    @State private var importing = false
     @State private var search = ""
     @State private var addSheetMode: AddServerSheet.Mode?
     @State private var collapsedSections: Set<String> = []
+
+    private var accent: Color {
+        Appearance.color(hex: tintHex)
+    }
 
     private var filteredNodes: [ServerNode] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -31,6 +38,7 @@ struct ServersView: View {
     }
 
     var body: some View {
+        @Bindable var model = store
         NavigationStack {
             Group {
                 if isEmpty {
@@ -51,7 +59,20 @@ struct ServersView: View {
                         }
                 }
             }
-            .navigationTitle("Серверы")
+            .safeAreaInset(edge: .bottom) {
+                if !store.nodes.isEmpty || store.connectionState.isActive || store.connectionState.isBusy || store.isPreparingTunnel {
+                    TunnelDockBar()
+                        .frame(maxWidth: 560)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
+            }
+            .navigationTitle(isEmpty ? "" : "Серверы")
+            .navigationBarTitleDisplayMode(isEmpty ? .inline : .large)
+            .navigationDestination(isPresented: $model.showsSettings) {
+                SettingsView(iconManager: iconManager)
+            }
+            .onChange(of: isEmpty) { if isEmpty { search = "" } }
             .toolbar { toolbarContent }
             .sheet(item: $addSheetMode) { mode in
                 AddServerSheet(initialMode: mode)
@@ -61,28 +82,19 @@ struct ServersView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if !store.nodes.isEmpty {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    Task { await store.testAllLatencies() }
-                } label: {
-                    if store.isTestingLatency {
-                        ProgressView()
-                    } else {
-                        Image(systemName: "bolt.horizontal")
-                    }
-                }
-                .accessibilityLabel("Проверить задержку")
+        ToolbarItem(placement: .topBarLeading) {
+            Button("Настройки", systemImage: "gearshape") {
+                store.showsSettings = true
             }
         }
-
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                addMenuItems
-            } label: {
-                Image(systemName: "plus")
+        if !isEmpty {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu { addMenuItems } label: {
+                    if importing { ProgressView() } else { Image(systemName: "plus") }
+                }
+                .disabled(importing)
+                .accessibilityLabel("Добавить сервер")
             }
-            .accessibilityLabel("Добавить")
         }
     }
 
@@ -100,20 +112,43 @@ struct ServersView: View {
     }
 
     private var emptyState: some View {
-        ContentUnavailableView {
-            Label("Нет серверов", systemImage: "server.rack")
-        } description: {
-            Text("Добавьте сервер или подписку для подключения.")
-        } actions: {
-            Menu {
-                addMenuItems
-            } label: {
-                Text("Добавить")
-                    .font(.body.weight(.semibold))
-                    .padding(.horizontal, 12)
+        ScrollView {
+            VStack(spacing: 0) {
+                Image("KyoMark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 120, height: 120)
+                    .accessibilityHidden(true)
+                Text("KyoClient")
+                    .font(.largeTitle.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Для подключения понадобится ссылка на сервер или подписку")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 300)
+                    .padding(.top, 8)
+                Menu {
+                    addMenuItems
+                } label: {
+                    if importing {
+                        ProgressView().frame(minWidth: 180, minHeight: 28)
+                    } else {
+                        Label("Добавить сервер", systemImage: "plus")
+                            .font(.headline)
+                            .padding(.horizontal, 12)
+                    }
+                }
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .disabled(importing)
+                .padding(.top, 28)
             }
-            .buttonStyle(.glassProminent)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var serversList: some View {
@@ -128,12 +163,13 @@ struct ServersView: View {
                 ForEach(store.subscriptions) { sub in
                     let subNodes = filteredNodes.filter { $0.subscriptionID == sub.id }
                     let key = "sub-\(sub.id.uuidString)"
-                    let isExpanded = !collapsedSections.contains(key)
+                    let isExpanded = !search.isEmpty || !collapsedSections.contains(key)
 
                     if !subNodes.isEmpty || search.isEmpty {
                         ServerSectionHeader(
                             title: sub.name,
                             count: subNodes.count,
+                            expanded: isExpanded,
                             onRefresh: { Task { await store.refreshSubscription(sub) } },
                             onToggle: { toggleSection(key) }
                         )
@@ -148,18 +184,20 @@ struct ServersView: View {
                 }
             }
 
-            if !manualNodes.isEmpty {
+            if store.subscriptions.isEmpty {
+                nodeRows(manualNodes)
+            } else if !manualNodes.isEmpty {
                 let key = "manual"
-                let isExpanded = !collapsedSections.contains(key)
-                let title = store.subscriptions.isEmpty ? "Серверы" : "Добавленные"
+                let isExpanded = !search.isEmpty || !collapsedSections.contains(key)
 
                 ServerSectionHeader(
-                    title: title,
+                    title: "Добавленные",
                     count: manualNodes.count,
+                    expanded: isExpanded,
                     onRefresh: nil,
                     onToggle: { toggleSection(key) }
                 )
-                .padding(.top, store.subscriptions.isEmpty ? 0 : 10)
+                .padding(.top, 8)
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -179,6 +217,7 @@ struct ServersView: View {
             VStack(spacing: 0) {
                 ServerRow(
                     node: node,
+                    accent: accent,
                     isSelected: store.selectedNode?.id == node.id,
                     isConnectedHere: store.selectedNode?.id == node.id && store.connectionState == .connected,
                     isPinging: store.pingingNodeIDs.contains(node.id),
@@ -188,6 +227,7 @@ struct ServersView: View {
                         Task {
                             if store.selectedNode?.id != node.id {
                                 await store.selectNode(node)
+                                if store.connectionState.isActive { return }
                             }
                             await store.toggleConnection()
                         }
@@ -202,8 +242,9 @@ struct ServersView: View {
                 )
                 if index < items.count - 1 {
                     Divider()
-                        .padding(.leading, 68)
-                        .opacity(0.35)
+                        .padding(.leading, 52)
+                        .padding(.trailing, 16)
+                        .opacity(0.32)
                 }
             }
             .listRowInsets(EdgeInsets())
@@ -224,7 +265,7 @@ struct ServersView: View {
     }
 
     private func toggleSection(_ key: String) {
-        withAnimation(.easeOut(duration: 0.18)) {
+        withAnimation(reduceMotion ? nil : Appearance.stateChange) {
             if collapsedSections.contains(key) {
                 collapsedSections.remove(key)
             } else {
@@ -240,7 +281,9 @@ struct ServersView: View {
             return
         }
         if text.hasPrefix("https://") || text.hasPrefix("http://") {
+            importing = true
             Task {
+                defer { importing = false }
                 do {
                     _ = try await store.addSubscription(name: "", urlString: text)
                 } catch {
@@ -260,6 +303,7 @@ struct ServersView: View {
 private struct ServerSectionHeader: View {
     let title: String
     let count: Int
+    let expanded: Bool
     let onRefresh: (() -> Void)?
     let onToggle: () -> Void
 
@@ -271,8 +315,13 @@ private struct ServerSectionHeader: View {
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                    Text(count, format: .number).monospacedDigit()
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold))
                     Spacer()
                 }
+                .foregroundStyle(.secondary)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -282,20 +331,12 @@ private struct ServerSectionHeader: View {
                     Image(systemName: "arrow.clockwise")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScaleButtonStyle())
                 .accessibilityLabel("Обновить \(title)")
             }
-
-            Text("\(count)")
-                .font(.caption2.weight(.medium))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 22, minHeight: 22)
-                .padding(.horizontal, 5)
-                .background(Color(.tertiarySystemFill), in: Capsule())
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
@@ -305,6 +346,7 @@ private struct ServerSectionHeader: View {
 
 private struct ServerRow: View {
     let node: ServerNode
+    let accent: Color
     let isSelected: Bool
     let isConnectedHere: Bool
     let isPinging: Bool
@@ -315,117 +357,117 @@ private struct ServerRow: View {
     let onDelete: () -> Void
 
     private var subtitle: String {
-        if node.proto == .customJSON {
-            return "Своя конфигурация"
+        if node.proto == .customJSON { return "Своя конфигурация" }
+        let transport: String
+        switch node.proto {
+        case .hysteria2, .tuic: transport = "QUIC"
+        case .shadowsocks: return node.proto.displayName
+        default: transport = (node.network ?? "tcp").uppercased()
         }
-        return node.server
+        return "\(node.proto.displayName) · \(transport)"
+    }
+
+    private func flag(_ code: String?) -> some View {
+        Group {
+            if let code, let image = UIImage(named: "Flags/\(code).png") {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "globe")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 26, height: 26)
+        .clipShape(.rect(cornerRadius: 7))
+        .overlay {
+            RoundedRectangle(cornerRadius: 7)
+                .strokeBorder(.primary.opacity(0.12), lineWidth: 0.5)
+        }
+        .accessibilityHidden(true)
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 12) {
-                serverBadge
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(node.name)
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        if isSelected {
-                            Image(systemName: "checkmark")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(isConnectedHere ? AnyShapeStyle(Appearance.semanticGreen) : AnyShapeStyle(.tint))
+        let location = ServerLocation(name: node.name, hint: node.regionHint)
+        HStack(spacing: 10) {
+            Button(action: onSelect) {
+                HStack(spacing: 10) {
+                    flag(location.code)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 5) {
+                            Text(location.title)
+                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if isSelected {
+                                Image(systemName: "checkmark")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(accent)
+                                    .accessibilityHidden(true)
+                            }
                         }
-                    }
-
-                    Text(subtitle)
-                        .font(.caption)
+                        HStack(spacing: 4) {
+                            if isConnectedHere {
+                                Image(systemName: "lock.fill")
+                                    .foregroundStyle(accent)
+                                    .accessibilityHidden(true)
+                            }
+                            Text(isConnectedHere ? "VPN подключён" : subtitle)
+                        }
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
                 }
-
-                Spacer(minLength: 4)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
             }
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onSelect)
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
 
-            latencyPill
+            if node.proto != .customJSON && node.port > 0 {
+                Button(action: onPing) {
+                    Group {
+                        if isPinging {
+                            ProgressView().controlSize(.small)
+                        } else if let ms = node.latencyMs {
+                            Text("\(ms) мс").monospacedDigit()
+                        } else if node.lastTestedAt != nil {
+                            Text("Нет ответа")
+                        } else {
+                            Image(systemName: "waveform.path.ecg")
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(node.latencyMs != nil ? Appearance.latencyColor(node.latencyMs) : .secondary)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .disabled(isPinging)
+                .accessibilityLabel("Пинг, \(node.name)")
+                .accessibilityValue(isPinging ? "Проверка" : node.latencyMs.map { "\($0) мс" } ?? (node.lastTestedAt == nil ? "Не проверен" : "Нет ответа"))
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
-        .background(isSelected ? Color.accentColor.opacity(0.06) : Color.clear)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(accent.opacity(0.11))
+            }
+        }
+        .padding(.horizontal, 8)
         .contextMenu {
             Button(isConnectedHere ? "Отключить" : "Подключиться", systemImage: isConnectedHere ? "stop.circle" : "power", action: onToggleConnect)
-            Button("Проверить пинг", systemImage: "bolt", action: onPing)
+            if node.proto != .customJSON && node.port > 0 {
+                Button("Проверить пинг", systemImage: "bolt", action: onPing)
+            }
             if node.originalURI != nil {
                 Button("Скопировать", systemImage: "doc.on.doc", action: onCopyURI)
             }
             Divider()
             Button("Удалить", systemImage: "trash", role: .destructive, action: onDelete)
-        }
-    }
-
-    private var serverBadge: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return ZStack(alignment: .topTrailing) {
-            Image(systemName: "globe")
-                .font(.callout.weight(.medium))
-                .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                .frame(width: 40, height: 40)
-                .background(
-                    isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.14)) : AnyShapeStyle(Color(.secondarySystemFill)),
-                    in: shape
-                )
-                .overlay {
-                    shape.strokeBorder(
-                        isConnectedHere ? Appearance.semanticGreen : Color(.separator).opacity(0.35),
-                        lineWidth: isConnectedHere ? 1.5 : 0.5
-                    )
-                }
-
-            if isConnectedHere {
-                Circle()
-                    .fill(Appearance.semanticGreen)
-                    .frame(width: 9, height: 9)
-                    .overlay {
-                        Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5)
-                    }
-                    .offset(x: 2, y: -2)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var latencyPill: some View {
-        if isPinging {
-            ProgressView()
-                .controlSize(.mini)
-                .frame(width: 52, height: 26)
-                .background(Color(.tertiarySystemFill), in: Capsule())
-        } else if let ms = node.latencyMs {
-            Button(action: onPing) {
-                Text("\(ms) мс")
-                    .font(.caption.weight(.medium))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .frame(minWidth: 52, minHeight: 26, maxHeight: 26)
-                    .background(Appearance.latencyColor(ms), in: Capsule())
-            }
-            .buttonStyle(PressScaleButtonStyle())
-            .accessibilityLabel("Пинг \(node.name): \(ms) миллисекунд")
-        } else {
-            Button(action: onPing) {
-                Text("—")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: 44, minHeight: 26, maxHeight: 26)
-                    .background(Color(.tertiarySystemFill), in: Capsule())
-            }
-            .buttonStyle(PressScaleButtonStyle())
-            .accessibilityLabel("Проверить пинг \(node.name)")
         }
     }
 }

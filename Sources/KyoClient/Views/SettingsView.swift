@@ -3,121 +3,156 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(VPNStore.self) private var store
-    @Environment(\.openURL) private var openURL
     let iconManager: AppIconManager
 
+    @AppStorage(SubscriptionRequest.enabledKey) private var sendHWID = true
     @State private var showResetConfirm = false
 
+    private var coreLocked: Bool {
+        store.connectionState.isActive || store.connectionState.isBusy || store.isPreparingTunnel
+    }
+
+    private var coreBinding: Binding<VPNCoreKind> {
+        Binding(
+            get: { store.settings.core },
+            set: { store.selectCore($0) }
+        )
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    NavigationLink {
-                        AboutView(iconManager: iconManager)
-                    } label: {
-                        Label {
-                            Text("О KyoClient")
-                        } icon: {
-                            KyoClientIconThumbnail(
-                                icon: iconManager.selected,
-                                image: iconManager.image(for: iconManager.selected),
-                                size: 24
-                            )
-                        }
-                    }
-                    Button {
-                        openURL(AboutView.issuesURL)
-                    } label: {
-                        Label("Сообщить о проблеме", systemImage: "safari")
-                    }
-                    Button {
-                        openURL(AboutView.githubURL)
-                    } label: {
-                        Label("GitHub", systemImage: "safari")
-                    }
-                }
-
-                Section {
-                    NavigationLink {
-                        AppearanceView()
-                    } label: {
-                        Label("Оформление", systemImage: "paintbrush")
-                    }
-                    NavigationLink {
-                        AppIconPickerView(manager: iconManager)
-                    } label: {
-                        LabeledContent {
-                            Text(iconManager.selected.title)
-                        } label: {
-                            Label("Иконка приложения", systemImage: "app.badge")
-                        }
-                    }
-                }
-
-                if !store.subscriptions.isEmpty {
-                    Section("Подписки") {
-                        ForEach(store.subscriptions) { sub in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(sub.name)
-                                    Text("\(sub.nodeCount) серв.")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button {
-                                    Task { await store.refreshSubscription(sub) }
-                                } label: {
-                                    Image(systemName: "arrow.clockwise")
-                                }
-                                .buttonStyle(.borderless)
-                            }
-                            .swipeActions(edge: .trailing) {
-                                Button("Удалить", role: .destructive) {
-                                    store.deleteSubscription(sub)
-                                }
-                            }
-                        }
-
-                        Button {
-                            Task { await store.refreshAllSubscriptions() }
-                        } label: {
-                            HStack {
-                                Label("Обновить все", systemImage: "arrow.triangle.2.circlepath")
-                                Spacer()
-                                if store.isRefreshingSubscriptions {
-                                    ProgressView()
-                                }
-                            }
-                        }
-                        .disabled(store.isRefreshingSubscriptions)
-                    }
-                }
-
-                Section {
-                    NavigationLink {
-                        LogsView()
-                    } label: {
-                        Label("Журнал", systemImage: "doc.text")
-                    }
-                    Button("Сбросить профиль VPN", role: .destructive) {
-                        showResetConfirm = true
+        Form {
+            Section {
+                NavigationLink {
+                    AboutView(iconManager: iconManager)
+                } label: {
+                    Label {
+                        Text("О KyoClient")
+                    } icon: {
+                        KyoClientIconThumbnail(
+                            icon: iconManager.selected,
+                            image: iconManager.image(for: iconManager.selected),
+                            size: 24
+                        )
                     }
                 }
             }
-            .navigationTitle("Настройки")
-            .confirmationDialog(
-                "Сбросить профиль VPN?",
-                isPresented: $showResetConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("Сбросить", role: .destructive) {
-                    Task { await store.resetVPNConfiguration() }
+
+            Section {
+                Picker(selection: coreBinding) {
+                    ForEach(VPNCoreKind.allCases) { core in
+                        Text(core.displayName).tag(core)
+                    }
+                } label: {
+                    Label("Ядро", systemImage: "cpu")
                 }
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text("Системная конфигурация KyoClient будет удалена. Добавленные серверы сохранятся.")
+                .disabled(coreLocked)
+
+                NavigationLink {
+                    RoutingView()
+                } label: {
+                    LabeledContent {
+                        Text(store.settings.routingMode.title)
+                    } label: {
+                        Label("Маршруты", systemImage: "arrow.triangle.branch")
+                    }
+                }
+                NavigationLink {
+                    LogsView()
+                } label: {
+                    Label("Журнал", systemImage: "doc.text")
+                }
+            } footer: {
+                if coreLocked {
+                    Text("Отключите VPN, чтобы сменить ядро.")
+                } else if store.settings.core == .xray {
+                    Text("Xray не поддерживает протокол TUIC.")
+                }
             }
+
+            Section {
+                NavigationLink {
+                    AppearanceView()
+                } label: {
+                    Label("Оформление", systemImage: "paintbrush")
+                }
+                NavigationLink {
+                    AppIconPickerView(manager: iconManager)
+                } label: {
+                    LabeledContent {
+                        Text(iconManager.selected.title)
+                    } label: {
+                        Label("Иконка приложения", systemImage: "app.badge")
+                    }
+                }
+            }
+
+            Section {
+                Toggle("Передавать HWID", isOn: $sendHWID)
+            } footer: {
+                Text(sendHWID
+                     ? "Для каждого сервера подписки KyoClient создаёт случайный ID, модель и версию iOS. При обновлении они сохраняются."
+                     : "Запросы подписок отправляются без ID, модели и версии iOS. Некоторые сервисы требуют HWID.")
+            }
+
+            if !store.subscriptions.isEmpty {
+                Section("Подписки") {
+                    ForEach(store.subscriptions) { sub in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(sub.name)
+                                Text("\(sub.nodeCount) серв.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button {
+                                Task { await store.refreshSubscription(sub) }
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button("Удалить", role: .destructive) {
+                                store.deleteSubscription(sub)
+                            }
+                        }
+                    }
+
+                    Button {
+                        Task { await store.refreshAllSubscriptions() }
+                    } label: {
+                        HStack {
+                            Label("Обновить все", systemImage: "arrow.triangle.2.circlepath")
+                            Spacer()
+                            if store.isRefreshingSubscriptions {
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(store.isRefreshingSubscriptions)
+                }
+            }
+
+            Section {
+                Button("Сбросить профиль VPN", role: .destructive) {
+                    showResetConfirm = true
+                }
+            }
+        }
+        .navigationTitle("Настройки")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(
+            "Сбросить профиль VPN?",
+            isPresented: $showResetConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Сбросить", role: .destructive) {
+                Task { await store.resetVPNConfiguration() }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Системная конфигурация KyoClient будет удалена. Добавленные серверы сохранятся.")
         }
     }
 }

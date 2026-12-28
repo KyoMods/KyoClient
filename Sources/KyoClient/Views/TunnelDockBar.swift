@@ -1,176 +1,156 @@
 import KyoShared
 import SwiftUI
 
-/// Single-row floating Liquid Glass control bar mounted directly above the tab bar:
-/// Connect / Disconnect | Ping | Speed Test — equal typography and balanced proportions.
 struct TunnelDockBar: View {
     @Environment(VPNStore.self) private var store
-    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
-    private var isConnected: Bool {
-        store.connectionState == .connected
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage(Appearance.tintKey) private var tintHex = Appearance.defaultTintHex
+
+    private var fill: Color {
+        if connected { return Appearance.color(hex: tintHex) }
+        return scheme == .dark ? Color(white: 0.28) : Color(white: 0.88)
     }
 
-    private var isBusy: Bool {
-        store.connectionState.isBusy || store.isPreparingTunnel
-    }
-
-    private var connectTitle: String {
-        switch store.connectionState {
-        case .connected: return "Отключить"
-        case .connecting, .reasserting: return "Подкл…"
-        case .disconnecting: return "Стоп…"
-        case .disconnected, .invalid: return store.isPreparingTunnel ? "Подкл…" : "Подключить"
+    private var ink: Color {
+        guard connected else { return scheme == .dark ? .white : .black }
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        let color = Appearance.uiColor(hex: tintHex).resolvedColor(with: traits)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: nil)
+        func linear(_ channel: CGFloat) -> CGFloat {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
         }
+        let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        return luminance > 0.179 ? .black : .white
     }
 
-    private var pingLabel: String {
-        if let ms = store.selectedLatencyMs {
-            return "\(ms) мс"
-        }
-        return "Пинг"
+    private var busy: Bool { store.isPreparingTunnel || store.connectionState.isBusy }
+    private var connected: Bool { store.connectionState == .connected }
+    private var canPing: Bool {
+        guard let node = store.selectedNode else { return false }
+        return node.proto != .customJSON && node.port > 0
     }
 
-    private var speedLabel: String {
-        if let mbps = store.speedTestMbps {
-            if mbps >= 100 {
-                return "\(Int(mbps.rounded())) Мб/с"
-            }
-            return String(format: "%.1f Мб/с", mbps)
-        }
-        return store.isRunningSpeedTest ? "…" : "Скорость"
+    private var action: String {
+        if store.isPreparingTunnel { return "Подключение…" }
+        if busy { return store.connectionState.title }
+        return connected ? "Отключить" : "Подключить"
+    }
+
+    private var ping: String {
+        if let ms = store.selectedLatencyMs { return "\(ms) мс" }
+        return store.selectedNode?.lastTestedAt == nil ? "Пинг" : "Нет ответа"
+    }
+
+    private var speed: String {
+        guard let value = store.speedTestMbps else { return "Скорость" }
+        return value.formatted(.number.precision(.fractionLength(value < 100 ? 1 : 0))) + " Мбит/с"
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            connectButton
-
-            Spacer(minLength: 8)
-
-            HStack(spacing: 0) {
-                pingButton
-
-                divider
-                    .padding(.horizontal, 10)
-
-                speedButton
-            }
-            .fixedSize(horizontal: true, vertical: false)
-
-            Spacer(minLength: 4)
-        }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .sensoryFeedback(.impact(weight: .medium), trigger: store.connectionState)
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(Color(.separator).opacity(0.45))
-            .frame(width: 0.5, height: 16)
-    }
-
-    private var connectButton: some View {
-        Button {
-            Task { await store.toggleConnection() }
-        } label: {
-            HStack(spacing: 5) {
-                if isBusy {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(isConnected ? .white : .primary)
-                } else {
-                    Image(systemName: isConnected ? "stop.fill" : "power")
-                        .font(.caption.weight(.semibold))
+            Button {
+                Task { await store.toggleConnection() }
+            } label: {
+                ZStack {
+                    actionLabel
+                        .id(action)
+                        .transition(.opacity)
                 }
-                if placement != .inline {
-                    Text(connectTitle)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 8)
+                .frame(width: 144, height: 44)
+                .foregroundStyle(ink)
+                .background(fill, in: Capsule())
+                .contentShape(.capsule)
+                .animation(reduceMotion ? Appearance.feedback : Appearance.stateChange, value: action)
+                .animation(Appearance.stateChange, value: tintHex)
             }
-            .foregroundStyle(isBusy ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
-            .padding(.horizontal, placement == .inline ? 10 : 14)
-            .frame(height: 32)
-            .background(connectBackground, in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(PressScaleButtonStyle(scale: 0.95))
-        .fixedSize(horizontal: true, vertical: false)
-        .layoutPriority(2)
-        .animation(.easeOut(duration: 0.18), value: store.connectionState)
-        .accessibilityLabel(isConnected ? "Отключить VPN" : "Подключить VPN")
-    }
+            .disabled(store.isPreparingTunnel || store.connectionState == .disconnecting)
+            .accessibilityLabel(action)
+            .accessibilityValue(store.connectionState.title)
+            .sensoryFeedback(.success, trigger: connected) { _, now in now }
 
-    private var connectBackground: AnyShapeStyle {
-        if isBusy {
-            return AnyShapeStyle(Color(.tertiarySystemFill))
-        }
-        if isConnected {
-            return AnyShapeStyle(Appearance.semanticGreen)
-        }
-        return AnyShapeStyle(.tint)
-    }
-
-    private var pingButton: some View {
-        Button {
-            Task { await store.pingSelectedNode() }
-        } label: {
-            HStack(spacing: 5) {
-                if store.isPingingSelected {
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
-                    Image(systemName: "bolt.fill")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(store.selectedLatencyMs != nil ? Appearance.latencyColor(store.selectedLatencyMs) : .secondary)
-                }
-                Text(pingLabel)
-                    .font(.subheadline.weight(.medium))
-                    .monospacedDigit()
-                    .foregroundStyle(store.selectedLatencyMs != nil ? Appearance.latencyColor(store.selectedLatencyMs) : .primary)
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
-            }
-            .frame(minHeight: 34)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleButtonStyle(scale: 0.95))
-        .contextMenu {
-            Button("Проверить текущий", systemImage: "bolt") {
+            Button {
                 Task { await store.pingSelectedNode() }
+            } label: {
+                metric(ping, symbol: "bolt.fill", pending: store.isPingingSelected)
             }
-            Button("Проверить все серверы", systemImage: "bolt.horizontal") {
-                Task { await store.testAllLatencies() }
+            .disabled(!canPing || store.isPingingSelected)
+            .contextMenu {
+                Button("Проверить все серверы", systemImage: "bolt.horizontal") {
+                    Task { await store.testAllLatencies() }
+                }
             }
+            .accessibilityLabel("Проверить пинг")
+            .accessibilityValue(ping)
+
+            Divider().frame(height: 20)
+
+            Button { store.toggleSpeedTest() } label: {
+                metric(speed, symbol: "speedometer", pending: store.isRunningSpeedTest && store.speedTestMbps == nil)
+            }
+            .accessibilityLabel(store.isRunningSpeedTest ? "Остановить тест скорости" : "Проверить скорость")
+            .accessibilityValue(speed)
         }
-        .accessibilityLabel("Пинг: \(pingLabel)")
+        .onChange(of: store.settings.selectedNodeID) { clearSpeed() }
+        .onChange(of: store.connectionState) { clearSpeed() }
+        .buttonStyle(PressScaleButtonStyle())
+        .padding(8)
+        .glassEffect(.regular, in: Capsule())
     }
 
-    private var speedButton: some View {
-        Button {
-            store.toggleSpeedTest()
-        } label: {
-            HStack(spacing: 5) {
-                if store.isRunningSpeedTest {
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
-                    Image(systemName: "speedometer")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(store.speedTestMbps != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                }
-                Text(speedLabel)
-                    .font(.subheadline.weight(.medium))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
+    private var actionLabel: some View {
+        HStack(spacing: 6) {
+            if busy {
+                ProgressView().controlSize(.small).tint(ink)
+            } else {
+                Image(systemName: connected ? "stop.fill" : "power")
+                    .font(.footnote.weight(.semibold))
             }
-            .frame(minHeight: 34)
-            .contentShape(Rectangle())
+            ViewThatFits(in: .horizontal) {
+                Text(action).fixedSize()
+                Text(action).font(.footnote.weight(.semibold)).fixedSize()
+                Color.clear.frame(width: 0, height: 0)
+            }
         }
-        .buttonStyle(PressScaleButtonStyle(scale: 0.95))
-        .accessibilityLabel(store.isRunningSpeedTest ? "Остановить тест скорости" : "Тест скорости: \(speedLabel)")
+    }
+
+    private func clearSpeed() {
+        if store.isRunningSpeedTest { store.toggleSpeedTest() }
+        store.speedTestMbps = nil
+    }
+
+    private func metric(_ title: String, symbol: String, pending: Bool) -> some View {
+        Group {
+            if pending {
+                ProgressView().controlSize(.small)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        Image(systemName: symbol)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(title)
+                    }
+                    .fixedSize()
+                    Text(title).fixedSize()
+                    if symbol == "speedometer", store.speedTestMbps != nil {
+                        VStack(spacing: 0) {
+                            Text(String(title.dropLast(" Мбит/с".count)))
+                            Text("Мбит/с").font(.caption)
+                        }
+                    } else {
+                        Image(systemName: symbol)
+                    }
+                }
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .monospacedDigit()
+        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
+        .contentShape(.rect)
     }
 }

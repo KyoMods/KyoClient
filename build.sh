@@ -17,7 +17,7 @@ if [ "$XTOOL_RC" -ne 0 ]; then
   # Frameworks/, causing xtool's internal ad-hoc zsign pass to fail. If compilation succeeded
   # and the app bundle exists, strip static Frameworks and continue cleanly.
   if grep -q "Build complete!" "$BUILD_OUT" && [ -d "$APP_DIR" ]; then
-    echo "==> Build succeeded; removing static Libbox.framework from bundle before packaging..."
+    echo "==> Build succeeded; removing static frameworks from bundle before packaging..."
     rm -f "$BUILD_OUT"
   else
     rm -f "$BUILD_OUT"
@@ -27,23 +27,35 @@ else
   rm -f "$BUILD_OUT"
 fi
 
-# Never ship a static ar-archive framework inside Frameworks/
+# Never ship static ar-archive frameworks inside Frameworks/
 rm -rf "$APP_DIR/PlugIns/KyoTunnel.appex/Frameworks/Libbox.framework"
+rm -rf "$APP_DIR/PlugIns/KyoXrayTunnel.appex/Frameworks/LibXray.framework"
 rm -rf "$APP_DIR/Frameworks/Libbox.framework"
+rm -rf "$APP_DIR/Frameworks/LibXray.framework"
 rmdir "$APP_DIR/PlugIns/KyoTunnel.appex/Frameworks" 2>/dev/null || true
+rmdir "$APP_DIR/PlugIns/KyoXrayTunnel.appex/Frameworks" 2>/dev/null || true
 rmdir "$APP_DIR/Frameworks" 2>/dev/null || true
 
-# Verify the extension binary actually linked PacketTunnelProvider and Libbox
-python3 - "$APP_DIR/PlugIns/KyoTunnel.appex/KyoTunnel" <<'PY'
-import sys
-path = sys.argv[1]
-data = open(path, "rb").read()
-size_mb = len(data) / (1024 * 1024)
-has_provider = b"KyoPacketTunnelProvider" in data
-has_libbox = b"LibboxSetup" in data
-print(f"KyoTunnel binary: {size_mb:.2f} MB | KyoPacketTunnelProvider={has_provider} | LibboxSetup={has_libbox}")
-if not (has_provider and has_libbox):
-    sys.exit("ERROR: KyoTunnel executable is missing linked provider/Libbox symbols!")
+# Verify both extension binaries actually linked their provider classes and core libraries
+python3 - \
+  "$APP_DIR/PlugIns/KyoTunnel.appex/KyoTunnel" \
+  "$APP_DIR/PlugIns/KyoXrayTunnel.appex/KyoXrayTunnel" <<'PY'
+import os, sys
+
+checks = [
+    (sys.argv[1], b"KyoPacketTunnelProvider", b"LibboxSetup", "KyoTunnel"),
+    (sys.argv[2], b"KyoXrayPacketTunnelProvider", b"CGoInvoke", "KyoXrayTunnel"),
+]
+for path, provider_sym, core_sym, label in checks:
+    if not os.path.isfile(path):
+        sys.exit(f"ERROR: {label} executable not found at {path}")
+    data = open(path, "rb").read()
+    size_mb = len(data) / (1024 * 1024)
+    has_provider = provider_sym in data
+    has_core = core_sym in data
+    print(f"{label} binary: {size_mb:.2f} MB | {provider_sym.decode()}={has_provider} | {core_sym.decode()}={has_core}")
+    if not (has_provider and has_core):
+        sys.exit(f"ERROR: {label} executable is missing linked provider/core symbols!")
 PY
 
 # Bundle primary + alternate KyoClient app icons and verify Info.plist references

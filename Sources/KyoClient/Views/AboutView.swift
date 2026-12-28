@@ -4,6 +4,7 @@ struct AboutView: View {
     let iconManager: AppIconManager
 
     @Environment(\.openURL) private var openURL
+    @AppStorage(Appearance.tintKey) private var tintHex = Appearance.defaultTintHex
 
     static let githubURL = URL(string: "https://github.com/KyoMods/KyoClient")!
     static let issuesURL = URL(string: "https://github.com/KyoMods/KyoClient/issues/new")!
@@ -21,7 +22,7 @@ struct AboutView: View {
         .init(name: "nurssssky", role: "Разработчик", githubUser: "nurssssky", url: URL(string: "https://github.com/nurssssky")!),
         .init(name: "KyoMods", role: "KyoClient", githubUser: "KyoMods", url: URL(string: "https://github.com/KyoMods/KyoClient")!),
         .init(name: "sing-box", role: "Туннель", githubUser: "SagerNet", url: URL(string: "https://github.com/SagerNet/sing-box")!),
-        .init(name: "Xray", role: "Скоро", githubUser: "XTLS", url: URL(string: "https://github.com/XTLS/Xray-core")!),
+        .init(name: "Xray", role: "Туннель", githubUser: "XTLS", url: URL(string: "https://github.com/XTLS/Xray-core")!),
     ]
 
     private var versionText: String {
@@ -43,7 +44,7 @@ struct AboutView: View {
 
                     Text("KyoClient")
                         .font(.largeTitle.bold())
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(Appearance.color(hex: tintHex))
 
                     Text(versionText)
                         .font(.footnote)

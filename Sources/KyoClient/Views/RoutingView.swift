@@ -3,82 +3,81 @@ import SwiftUI
 
 struct RoutingView: View {
     @Environment(VPNStore.self) private var store
+    @AppStorage(Appearance.tintKey) private var tintHex = Appearance.defaultTintHex
 
     var body: some View {
         @Bindable var bindableStore = store
 
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("Режим", selection: $bindableStore.settings.routingMode) {
-                        ForEach(RoutingMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    Toggle("Локальная сеть напрямую", isOn: $bindableStore.settings.bypassLAN)
-                    Toggle("Российские сайты напрямую", isOn: $bindableStore.settings.bypassLocalRU)
-                } header: {
-                    Text("Режим")
-                } footer: {
-                    Text(store.settings.routingMode.subtitle)
-                }
-
-                Section("DNS") {
-                    Picker("DNS", selection: $bindableStore.settings.dnsPreset) {
-                        ForEach(DNSPreset.allCases) { preset in
-                            Text(preset.title).tag(preset)
-                        }
-                    }
-
-                    if store.settings.dnsPreset == .custom {
-                        TextField("1.1.1.1", text: $bindableStore.settings.customDNSServer)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .onSubmit {
-                                Task { await store.reloadActiveConfigIfConnected() }
+        Form {
+            Section("Трафик") {
+                ForEach(RoutingMode.allCases) { mode in
+                    Button {
+                        bindableStore.settings.routingMode = mode
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(mode.title)
+                                Text(description(for: mode))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
                             }
-                    }
-                }
-
-                Section("Ядро") {
-                    ForEach(VPNCoreKind.allCases) { core in
-                        Button {
-                            store.selectCore(core)
-                        } label: {
-                            HStack {
-                                Text(core.displayName)
-                                    .foregroundStyle(core.isImplemented ? .primary : .secondary)
-                                Spacer()
-                                if store.settings.core == core && core.isImplemented {
-                                    Image(systemName: "checkmark")
-                                        .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(.tint)
-                                } else {
-                                    Text("Скоро")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
+                            Spacer()
+                            if store.settings.routingMode == mode {
+                                Image(systemName: "checkmark").foregroundStyle(Appearance.color(hex: tintHex))
                             }
                         }
-                        .disabled(!core.isImplemented)
+                        .padding(.vertical, 4)
+                        .contentShape(.rect)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(store.settings.routingMode == mode ? .isSelected : [])
                 }
+            }
 
-                Section {
-                    NavigationLink("Дополнительно") {
-                        AdvancedRoutingView()
+            if store.settings.routingMode != .direct {
+                Section("Без VPN") {
+                    if store.settings.routingMode == .rule {
+                        Toggle("Сайты .ru, .рф и .su", isOn: $bindableStore.settings.bypassLocalRU)
+                    } else {
+                        Toggle("Локальная сеть", isOn: $bindableStore.settings.bypassLAN)
                     }
                 }
             }
-            .navigationTitle("Маршруты")
-            .onChange(of: store.settings) { oldValue, newValue in
-                store.persist()
-                if oldValue.customDNSServer == newValue.customDNSServer {
-                    Task { await store.reloadActiveConfigIfConnected() }
+
+            Section {
+                Picker("DNS", selection: $bindableStore.settings.dnsPreset) {
+                    ForEach(DNSPreset.allCases) { preset in
+                        Text(preset.title).tag(preset)
+                    }
+                }
+
+                if store.settings.dnsPreset == .custom {
+                    TextField("1.1.1.1", text: $bindableStore.settings.customDNSServer)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit {
+                            Task { await store.reloadActiveConfigIfConnected() }
+                        }
+                }
+                NavigationLink("Дополнительно") {
+                    AdvancedRoutingView()
                 }
             }
+        }
+        .navigationTitle("Маршруты")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: store.settings) { oldValue, newValue in
+            store.persist()
+            if oldValue.customDNSServer == newValue.customDNSServer {
+                Task { await store.reloadActiveConfigIfConnected() }
+            }
+        }
+    }
+    private func description(for mode: RoutingMode) -> String {
+        switch mode {
+        case .rule: "Локальная сеть работает напрямую. Для сайтов можно задать исключения"
+        case .global: "Интернет через выбранный сервер"
+        case .direct: "Туннель остаётся включённым, трафик идёт в обход сервера"
         }
     }
 }
@@ -91,6 +90,7 @@ private struct AdvancedRoutingView: View {
 
         Form {
             Section("Параметры сети") {
+                LabeledContent("Ядро", value: store.settings.core.displayName)
                 Toggle("Определение доменов", isOn: $bindableStore.settings.enableSniffing)
                 Toggle("IPv6", isOn: $bindableStore.settings.enableIPv6)
                 Stepper(value: $bindableStore.settings.mtu, in: 1280...1500, step: 20) {

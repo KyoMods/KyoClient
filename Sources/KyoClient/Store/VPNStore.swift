@@ -7,13 +7,7 @@ import Observation
 @MainActor
 @Observable
 final class VPNStore {
-    enum Tab: Hashable {
-        case servers
-        case routing
-        case settings
-    }
-
-    var selectedTab: Tab = .servers
+    var showsSettings = false
     var nodes: [ServerNode] = []
     var subscriptions: [Subscription] = []
     var settings: TunnelSettings = TunnelSettings()
@@ -32,9 +26,15 @@ final class VPNStore {
     var toastMessage: String?
 
     let provisionSummary: ProvisionSummary?
-    let hasBundledExtension: Bool
-    let tunnelBundleID: String
     let activeAppGroupID: String?
+
+    var hasBundledExtension: Bool {
+        AppIdentity.hasTunnelExtension(for: settings.core)
+    }
+
+    var tunnelBundleID: String {
+        AppIdentity.tunnelBundleID(for: settings.core)
+    }
 
     private var manager: NETunnelProviderManager?
     private var statusObserver: NSObjectProtocol?
@@ -53,8 +53,6 @@ final class VPNStore {
         self.subscriptions = persisted.subscriptions
         self.settings = loadedSettings
         self.provisionSummary = AppIdentity.mobileProvisionSummary()
-        self.hasBundledExtension = AppIdentity.hasTunnelExtension
-        self.tunnelBundleID = AppIdentity.tunnelBundleID
         self.activeAppGroupID = AppIdentity.activeAppGroupID
         observeVPNStatusChanges()
     }
@@ -107,7 +105,7 @@ final class VPNStore {
         activeError = nil
         guard let node = selectedNode else {
             activeError = "Добавьте и выберите сервер, чтобы подключиться."
-            selectedTab = .servers
+            showsSettings = false
             return
         }
         guard settings.core.isImplemented else {
@@ -126,11 +124,17 @@ final class VPNStore {
             let configJSON = try VPNCoreRegistry.builder(for: settings.core).buildConfig(for: node, settings: settings)
             try SharedStorage.writeActiveConfig(configJSON)
 
-            let mgr = try await ensureTunnelManager(node: node, configJSON: configJSON)
-            try mgr.connection.startVPNTunnel(options: [
+            let settingsJSON = encodeSettingsJSON()
+            let mgr = try await ensureTunnelManager(node: node, configJSON: configJSON, settingsJSON: settingsJSON)
+            var options: [String: NSObject] = [
                 "configContent": NSString(string: configJSON),
                 "core": NSString(string: settings.core.rawValue),
-            ])
+                "settingsJSON": NSString(string: settingsJSON),
+            ]
+            if let shareURI = node.originalURI, !shareURI.isEmpty {
+                options["shareURI"] = NSString(string: shareURI)
+            }
+            try mgr.connection.startVPNTunnel(options: options)
         } catch {
             activeError = "Не удалось запустить VPN: \(error.localizedDescription)"
         }
@@ -151,7 +155,10 @@ final class VPNStore {
         do {
             let configJSON = try VPNCoreRegistry.builder(for: settings.core).buildConfig(for: node, settings: settings)
             try SharedStorage.writeActiveConfig(configJSON)
-            if let resp = await sendIPC(TunnelIPCRequest(command: .reload, configJSON: configJSON), session: session) {
+            if let resp = await sendIPC(
+                TunnelIPCRequest(command: .reload, configJSON: configJSON, shareURI: node.originalURI),
+                session: session
+            ) {
                 if resp.ok {
                     showToast("Конфигурация обновлена")
                 } else {
@@ -290,7 +297,7 @@ final class VPNStore {
 
     func testLatency(for node: ServerNode) async {
         guard node.proto != .customJSON, node.port > 0 else { return }
-        pingingNodeIDs.insert(node.id)
+        guard !isTestingLatency, pingingNodeIDs.insert(node.id).inserted else { return }
         defer { pingingNodeIDs.remove(node.id) }
         let ms = await Self.measureTCPConnect(host: node.server, port: node.port)
         if let idx = nodes.firstIndex(where: { $0.id == node.id }) {
@@ -302,8 +309,9 @@ final class VPNStore {
 
     /// Uses plain concurrent Tasks rather than `withTaskGroup` to avoid an iOS 27 runtime crash.
     func testAllLatencies() async {
-        let targets = nodes.filter { $0.proto != .customJSON && $0.port > 0 }
+        let targets = nodes.filter { !pingingNodeIDs.contains($0.id) && $0.proto != .customJSON && $0.port > 0 }
         guard !targets.isEmpty, !isTestingLatency else { return }
+        pingingNodeIDs.formUnion(targets.map(\.id))
         isTestingLatency = true
         defer { isTestingLatency = false }
 
@@ -315,6 +323,7 @@ final class VPNStore {
         }
         for task in tasks {
             let (id, ms) = await task.value
+            pingingNodeIDs.remove(id)
             if let idx = nodes.firstIndex(where: { $0.id == id }) {
                 nodes[idx].latencyMs = ms
                 nodes[idx].lastTestedAt = Date()
@@ -326,6 +335,7 @@ final class VPNStore {
 
     func toggleSpeedTest() {
         if isRunningSpeedTest {
+            speedTestMbps = nil
             speedTestTask?.cancel()
             speedTestTask = nil
             isRunningSpeedTest = false
@@ -336,12 +346,12 @@ final class VPNStore {
         speedTestTask = Task { [weak self] in
             guard let self else { return }
             let result = await self.measureDownloadSpeedMbps()
-            if !Task.isCancelled {
-                if let result {
-                    self.speedTestMbps = result
-                } else {
-                    self.showToast("Не удалось замерить скорость")
-                }
+            guard !Task.isCancelled else { return }
+            if let result {
+                self.speedTestMbps = result
+            } else {
+                self.speedTestMbps = nil
+                self.showToast("Не удалось замерить скорость")
             }
             self.isRunningSpeedTest = false
             self.speedTestTask = nil
@@ -355,8 +365,14 @@ final class VPNStore {
             showToast("\(core.displayName) будет доступен в следующем обновлении")
             return
         }
+        guard settings.core != core else { return }
+        if connectionState.isActive || connectionState.isBusy || isPreparingTunnel {
+            showToast("Отключите VPN, чтобы сменить ядро")
+            return
+        }
         settings.core = core
         persist()
+        showToast("Ядро: \(core.displayName)")
     }
 
     func refreshLogs() async {
@@ -379,7 +395,7 @@ final class VPNStore {
         if let scheme = url.scheme?.lowercased(), supportedSchemes.contains(scheme) {
             do {
                 _ = try importNodes(from: raw)
-                selectedTab = .servers
+                showsSettings = false
             } catch {
                 activeError = error.localizedDescription
             }
@@ -389,7 +405,7 @@ final class VPNStore {
             Task {
                 do {
                     _ = try await addSubscription(name: "", urlString: configURL)
-                    selectedTab = .servers
+                    showsSettings = false
                 } catch {
                     activeError = error.localizedDescription
                 }
@@ -466,11 +482,33 @@ final class VPNStore {
         Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18
     }
 
+    private func encodeSettingsJSON() -> String {
+        guard let data = try? JSONEncoder().encode(settings),
+              let text = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return text
+    }
+
     private func loadTunnelManager() async {
         do {
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-            if let existing = managers.first {
+            let active = managers.first {
+                let st = $0.connection.status
+                return st == .connected || st == .connecting || st == .reasserting
+            }
+            let matching = managers.first {
+                ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == tunnelBundleID
+            }
+            if let existing = active ?? matching ?? managers.first {
                 manager = existing
+                if active != nil,
+                   let bundleID = (existing.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier,
+                   let core = AppIdentity.coreKind(forTunnelBundleID: bundleID),
+                   settings.core != core {
+                    settings.core = core
+                    persist()
+                }
                 syncState(from: existing.connection.status)
             } else {
                 connectionState = .disconnected
@@ -480,16 +518,21 @@ final class VPNStore {
         }
     }
 
-    private func ensureTunnelManager(node: ServerNode, configJSON: String) async throws -> NETunnelProviderManager {
+    private func ensureTunnelManager(node: ServerNode, configJSON: String, settingsJSON: String) async throws -> NETunnelProviderManager {
         let managers = try await NETunnelProviderManager.loadAllFromPreferences()
         let mgr = managers.first ?? NETunnelProviderManager()
         let proto = NETunnelProviderProtocol()
         proto.providerBundleIdentifier = tunnelBundleID
         proto.serverAddress = node.proto == .customJSON ? "KyoClient" : node.server
-        proto.providerConfiguration = [
+        var providerConfig: [String: Any] = [
             "configContent": configJSON,
             "core": settings.core.rawValue,
+            "settingsJSON": settingsJSON,
         ]
+        if let shareURI = node.originalURI, !shareURI.isEmpty {
+            providerConfig["shareURI"] = shareURI
+        }
+        proto.providerConfiguration = providerConfig
         proto.includeAllNetworks = false
         proto.disconnectOnSleep = false
         mgr.protocolConfiguration = proto
@@ -605,9 +648,8 @@ final class VPNStore {
         guard let url = URL(string: sub.urlString) else {
             throw ShareLinkParserError.invalidURL("неверный адрес подписки")
         }
-        var request = URLRequest(url: url, timeoutInterval: 15)
-        request.setValue("KyoClient/1.0 (iOS; sing-box)", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let request = SubscriptionRequest.make(url: url)
+        let (data, response) = try await URLSession.shared.data(for: request, delegate: SubscriptionRedirectDelegate())
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw ShareLinkParserError.invalidURL("HTTP \(http.statusCode)")
         }

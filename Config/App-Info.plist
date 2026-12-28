@@ -206,6 +206,8 @@
 	<string>group.app.kyoclient.ios</string>
 	<key>KyoTunnelBundleID</key>
 	<string>app.kyoclient.ios.tunnel</string>
+	<key>KyoXrayTunnelBundleID</key>
+	<string>app.kyoclient.ios.xray-tunnel</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchScreen</key>

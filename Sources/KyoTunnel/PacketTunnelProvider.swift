@@ -114,7 +114,17 @@ public final class PacketTunnelProvider: NEPacketTunnelProvider, LibboxCommandCl
         let workingDir = SharedStorage.workingDirectoryURL
         let tempDir = SharedStorage.tempDirectoryURL
         let setupOptions = LibboxSetupOptions()
-        setupOptions.basePath = workingDir.path
+        // Libbox joins basePath and "command.sock" for both ends of its Unix socket.
+        // Darwin's sun_path has 104 bytes including the trailing NUL.
+        let socketDir = FileManager.default.temporaryDirectory
+        var basePath = socketDir.path
+        if basePath.hasPrefix("/private/var/") {
+            basePath.removeFirst("/private".count)
+        }
+        guard (basePath + "/command.sock").utf8.count < MemoryLayout.size(ofValue: sockaddr_un().sun_path) else {
+            throw makeError("Слишком длинный путь к локальному сокету sing-box")
+        }
+        setupOptions.basePath = basePath
         setupOptions.workingPath = workingDir.path
         setupOptions.tempPath = tempDir.path
         setupOptions.logMaxLines = 300

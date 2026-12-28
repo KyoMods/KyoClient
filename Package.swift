@@ -7,11 +7,16 @@ let package = Package(
     products: [
         .library(name: "KyoClient", targets: ["KyoClient"]),
         .library(name: "KyoTunnel", targets: ["KyoTunnel"]),
+        .library(name: "KyoXrayTunnel", targets: ["KyoXrayTunnel"]),
     ],
     targets: [
         .binaryTarget(
             name: "Libbox",
             path: "SDKs/Libbox.xcframework"
+        ),
+        .binaryTarget(
+            name: "LibXray",
+            path: "SDKs/LibXray.xcframework"
         ),
         .target(
             name: "KyoShared",
@@ -28,6 +33,29 @@ let package = Package(
                 .unsafeFlags([
                     "-Xlinker", "-ObjC",
                     "-Xlinker", "-u", "-Xlinker", "_OBJC_CLASS_$_KyoPacketTunnelProvider",
+                ]),
+                .linkedLibrary("resolv"),
+                .linkedLibrary("c++"),
+                .linkedLibrary("z"),
+                .linkedFramework("NetworkExtension"),
+                .linkedFramework("Network"),
+                .linkedFramework("Security"),
+                .linkedFramework("SystemConfiguration"),
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("UserNotifications"),
+                .linkedFramework("UIKit"),
+                .linkedFramework("CoreTelephony"),
+                .linkedFramework("UniformTypeIdentifiers"),
+            ]
+        ),
+        .target(
+            name: "KyoXrayTunnel",
+            dependencies: ["KyoShared", "LibXray"],
+            path: "Sources/KyoXrayTunnel",
+            linkerSettings: [
+                .unsafeFlags([
+                    "-Xlinker", "-ObjC",
+                    "-Xlinker", "-u", "-Xlinker", "_OBJC_CLASS_$_KyoXrayPacketTunnelProvider",
                 ]),
                 .linkedLibrary("resolv"),
                 .linkedLibrary("c++"),

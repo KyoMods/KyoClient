@@ -11,3 +11,7 @@ extensions:
     bundleID: app.kyoclient.ios.tunnel
     infoPath: Config/Tunnel-Info.plist
     entitlementsPath: Config/KyoTunnel.entitlements
+  - product: KyoXrayTunnel
+    bundleID: app.kyoclient.ios.xray-tunnel
+    infoPath: Config/XrayTunnel-Info.plist
+    entitlementsPath: Config/KyoXrayTunnel.entitlements

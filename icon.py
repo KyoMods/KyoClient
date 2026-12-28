@@ -82,6 +82,8 @@ def generate() -> None:
             resized.save(out_path, format="PNG", optimize=True)
 
         if is_primary:
+            mark = raw_svg.replace('<rect width="120" height="120" fill="url(#bg)"/>', '')
+            (icons_dir / "KyoMark@3x.png").write_bytes(render_svg_bytes(mark.encode(), 360))
             rgb.save(here / "AppIcon.png", format="PNG", optimize=True)
             docs_dir = here / "docs"
             docs_dir.mkdir(parents=True, exist_ok=True)
@@ -125,6 +127,8 @@ def add(app_path: str) -> None:
     (app / "Assets.car").unlink(missing_ok=True)
     for png in pngs:
         shutil.copy2(png, app / png.name)
+
+    shutil.copytree(here / "Resources" / "Flags", app / "Flags", dirs_exist_ok=True)
 
     info_path = app / "Info.plist"
     info = plistlib.loads(info_path.read_bytes())

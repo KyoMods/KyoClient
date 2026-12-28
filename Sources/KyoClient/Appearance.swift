@@ -5,7 +5,9 @@ import UIKit
 enum Appearance {
     static let styleKey = "kyoclient.userInterfaceStyle"
     static let tintKey = "kyoclient.tintColor"
-    static let defaultTintHex = "#5E5CE6"
+    static let defaultTintHex = "#369FEA"
+    static let feedback = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.14)
+    static let stateChange = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)
 
     static let semanticGreen = Color(red: 0.16, green: 0.72, blue: 0.35)
     static let semanticOrange = Color(red: 0.90, green: 0.54, blue: 0.08)
@@ -18,6 +20,7 @@ enum Appearance {
     }
 
     static let presets: [TintPreset] = [
+        .init(name: "Classic", hex: defaultTintHex),
         .init(name: "Индиго", hex: "#5E5CE6"),
         .init(name: "Барвинок", hex: "#848EF9"),
         .init(name: "Лаванда", hex: "#B496DC"),
@@ -48,6 +51,13 @@ enum Appearance {
             .replacingOccurrences(of: "#", with: "")
         guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else {
             return .systemIndigo
+        }
+        if hex.caseInsensitiveCompare(defaultTintHex) == .orderedSame {
+            return UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.40, green: 0.73, blue: 0.95, alpha: 1)
+                    : UIColor(red: 0.02, green: 0.39, blue: 0.68, alpha: 1)
+            }
         }
         let r = CGFloat((value >> 16) & 0xFF) / 255.0
         let g = CGFloat((value >> 8) & 0xFF) / 255.0

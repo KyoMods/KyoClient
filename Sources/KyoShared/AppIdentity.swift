@@ -3,6 +3,7 @@ import Foundation
 public enum AppIdentity {
     public static let defaultAppBundleID = "app.kyoclient.ios"
     public static let defaultTunnelBundleID = "app.kyoclient.ios.tunnel"
+    public static let defaultXrayTunnelBundleID = "app.kyoclient.ios.xray-tunnel"
     public static let defaultAppGroupID = "group.app.kyoclient.ios"
 
     public static var appBundleID: String {
@@ -10,30 +11,38 @@ public enum AppIdentity {
     }
 
     public static var tunnelBundleID: String {
-        // Prefer the actual bundled extension so re-signing with a different bundle ID keeps working.
-        if let pluginsURL = Bundle.main.builtInPlugInsURL,
-           let items = try? FileManager.default.contentsOfDirectory(
-               at: pluginsURL,
-               includingPropertiesForKeys: nil,
-               options: [.skipsHiddenFiles]
-           ) {
-            for item in items where item.pathExtension == "appex" {
-                let plistURL = item.appendingPathComponent("Info.plist")
-                if let dict = NSDictionary(contentsOf: plistURL),
-                   let ext = dict["NSExtension"] as? [String: Any],
-                   let point = ext["NSExtensionPointIdentifier"] as? String,
-                   point == "com.apple.networkextension.packet-tunnel",
-                   let bundleID = dict["CFBundleIdentifier"] as? String,
-                   !bundleID.isEmpty {
-                    return bundleID
-                }
+        tunnelBundleID(for: .singBox)
+    }
+
+    public static func tunnelBundleID(for core: VPNCoreKind) -> String {
+        if let matched = bundledPacketTunnelExtensions().first(where: { matches(extension: $0, core: core) }) {
+            return matched.bundleID
+        }
+        switch core {
+        case .singBox:
+            if let configured = Bundle.main.object(forInfoDictionaryKey: "KyoTunnelBundleID") as? String,
+               !configured.isEmpty {
+                return configured
             }
+            return "\(appBundleID).tunnel"
+        case .xray:
+            if let configured = Bundle.main.object(forInfoDictionaryKey: "KyoXrayTunnelBundleID") as? String,
+               !configured.isEmpty {
+                return configured
+            }
+            return "\(appBundleID).xray-tunnel"
         }
-        if let configured = Bundle.main.object(forInfoDictionaryKey: "KyoTunnelBundleID") as? String,
-           !configured.isEmpty {
-            return configured
+    }
+
+    public static func coreKind(forTunnelBundleID bundleID: String?) -> VPNCoreKind? {
+        guard let bundleID, !bundleID.isEmpty else { return nil }
+        if bundleID == tunnelBundleID(for: .xray) || bundleID.hasSuffix(".xray-tunnel") {
+            return .xray
         }
-        return "\(appBundleID).tunnel"
+        if bundleID == tunnelBundleID(for: .singBox) || bundleID.hasSuffix(".tunnel") {
+            return .singBox
+        }
+        return nil
     }
 
     public static var appGroupCandidates: [String] {
@@ -71,15 +80,53 @@ public enum AppIdentity {
     }
 
     public static var hasTunnelExtension: Bool {
+        !bundledPacketTunnelExtensions().isEmpty
+    }
+
+    public static func hasTunnelExtension(for core: VPNCoreKind) -> Bool {
+        bundledPacketTunnelExtensions().contains { matches(extension: $0, core: core) }
+    }
+
+    private struct BundledExtensionInfo {
+        let bundleID: String
+        let principalClass: String
+    }
+
+    private static func bundledPacketTunnelExtensions() -> [BundledExtensionInfo] {
         guard let pluginsURL = Bundle.main.builtInPlugInsURL,
               let items = try? FileManager.default.contentsOfDirectory(
                   at: pluginsURL,
                   includingPropertiesForKeys: nil,
                   options: [.skipsHiddenFiles]
               ) else {
-            return false
+            return []
         }
-        return items.contains { $0.pathExtension == "appex" }
+        var results: [BundledExtensionInfo] = []
+        for item in items where item.pathExtension == "appex" {
+            let plistURL = item.appendingPathComponent("Info.plist")
+            guard let dict = NSDictionary(contentsOf: plistURL),
+                  let ext = dict["NSExtension"] as? [String: Any],
+                  let point = ext["NSExtensionPointIdentifier"] as? String,
+                  point == "com.apple.networkextension.packet-tunnel",
+                  let bundleID = dict["CFBundleIdentifier"] as? String,
+                  !bundleID.isEmpty else {
+                continue
+            }
+            let principal = ext["NSExtensionPrincipalClass"] as? String ?? ""
+            results.append(BundledExtensionInfo(bundleID: bundleID, principalClass: principal))
+        }
+        return results
+    }
+
+    private static func matches(extension info: BundledExtensionInfo, core: VPNCoreKind) -> Bool {
+        switch core {
+        case .xray:
+            return info.principalClass == "KyoXrayPacketTunnelProvider"
+                || info.bundleID.hasSuffix(".xray-tunnel")
+        case .singBox:
+            return info.principalClass == "KyoPacketTunnelProvider"
+                || (info.bundleID.hasSuffix(".tunnel") && !info.bundleID.hasSuffix(".xray-tunnel"))
+        }
     }
 
     public static func mobileProvisionSummary() -> ProvisionSummary? {

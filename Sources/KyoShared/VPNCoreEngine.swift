@@ -16,14 +16,23 @@ public struct SingBoxCoreConfigBuilder: VPNCoreConfigBuilder {
     }
 }
 
+public struct XrayCoreConfigBuilder: VPNCoreConfigBuilder {
+    public let core: VPNCoreKind = .xray
+
+    public init() {}
+
+    public func buildConfig(for node: ServerNode, settings: TunnelSettings) throws -> String {
+        try XrayConfigBuilder.buildConfig(for: node, settings: settings)
+    }
+}
+
 public enum VPNCoreRegistry {
     public static func builder(for core: VPNCoreKind) -> any VPNCoreConfigBuilder {
         switch core {
         case .singBox:
             return SingBoxCoreConfigBuilder()
         case .xray:
-            // Placeholder until Xray extension backend is wired up.
-            return SingBoxCoreConfigBuilder()
+            return XrayCoreConfigBuilder()
         }
     }
 }

@@ -30,7 +30,7 @@ public enum VPNCoreKind: String, Codable, CaseIterable, Identifiable, Sendable {
     public var isImplemented: Bool {
         switch self {
         case .singBox: return true
-        case .xray: return false
+        case .xray: return true
         }
     }
 
@@ -39,7 +39,7 @@ public enum VPNCoreKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .singBox:
             return "VLESS, Reality, Hysteria2, TUIC, Trojan, VMess, Shadowsocks"
         case .xray:
-            return "SDK подключён в проекте — переключение добавим следующим этапом"
+            return "VLESS, Reality, XHTTP, Hysteria2, Trojan, VMess, Shadowsocks"
         }
     }
 }
@@ -480,10 +480,12 @@ public enum TunnelIPCCommand: String, Codable, Sendable {
 public struct TunnelIPCRequest: Codable, Sendable {
     public var command: TunnelIPCCommand
     public var configJSON: String?
+    public var shareURI: String?
 
-    public init(command: TunnelIPCCommand, configJSON: String? = nil) {
+    public init(command: TunnelIPCCommand, configJSON: String? = nil, shareURI: String? = nil) {
         self.command = command
         self.configJSON = configJSON
+        self.shareURI = shareURI
     }
 }
 

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LogsView: View {
     @Environment(VPNStore.self) private var store
+    @AppStorage(Appearance.tintKey) private var tintHex = Appearance.defaultTintHex
     @State private var search = ""
 
     private var filteredLogs: [TunnelLogEntry] {
@@ -65,7 +66,7 @@ struct LogsView: View {
         switch level.lowercased() {
         case "error": return Appearance.semanticRed
         case "warn": return Appearance.semanticOrange
-        case "info": return .accentColor
+        case "info": return Appearance.color(hex: tintHex)
         default: return .secondary
         }
     }
