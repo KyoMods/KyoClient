@@ -1,0 +1,35 @@
+# Swift / SwiftPM
+.build/
+.bsp/
+.swiftpm/
+Packages/
+Package.resolved
+
+# xtool
+.xtool-tmp/
+.zsign_cache/
+xtool/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Xcode / macOS
+DerivedData/
+*.xcarchive
+*.xcodeproj
+*.xcworkspace
+*.xcuserdata/
+.DS_Store
+
+# Downloaded local SDKs & binary frameworks (keep out of git)
+SDKs/
+*.xcframework.zip
+*.dat
+*.dat.gz
+
+# Secrets / signing
+*.p12
+*.p8
+*.mobileprovision
+*.cer
+.env

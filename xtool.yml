@@ -1,0 +1,10 @@
+version: 1
+bundleID: app.kyoclient.ios
+product: KyoClient
+infoPath: Config/App-Info.plist
+entitlementsPath: Config/KyoClient.entitlements
+extensions:
+  - product: KyoTunnel
+    bundleID: app.kyoclient.ios.tunnel
+    infoPath: Config/Tunnel-Info.plist
+    entitlementsPath: Config/KyoTunnel.entitlements
