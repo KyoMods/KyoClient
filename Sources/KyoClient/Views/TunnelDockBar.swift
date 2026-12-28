@@ -2,7 +2,7 @@ import KyoShared
 import SwiftUI
 
 /// Single-row floating Liquid Glass control bar mounted directly above the tab bar:
-/// Connect / Disconnect | Ping | Speed Test — all sharing one clean horizontal line.
+/// Connect / Disconnect | Ping | Speed Test — equal typography and balanced proportions.
 struct TunnelDockBar: View {
     @Environment(VPNStore.self) private var store
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
@@ -42,18 +42,24 @@ struct TunnelDockBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             connectButton
 
-            divider
+            Spacer(minLength: 8)
 
-            pingButton
+            HStack(spacing: 0) {
+                pingButton
 
-            divider
+                divider
+                    .padding(.horizontal, 10)
 
-            speedButton
+                speedButton
+            }
+            .fixedSize(horizontal: true, vertical: false)
+
+            Spacer(minLength: 4)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, minHeight: 44)
         .sensoryFeedback(.impact(weight: .medium), trigger: store.connectionState)
     }
@@ -61,7 +67,7 @@ struct TunnelDockBar: View {
     private var divider: some View {
         Rectangle()
             .fill(Color(.separator).opacity(0.45))
-            .frame(width: 0.5, height: 18)
+            .frame(width: 0.5, height: 16)
     }
 
     private var connectButton: some View {
@@ -81,17 +87,17 @@ struct TunnelDockBar: View {
                     Text(connectTitle)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.82)
                 }
             }
             .foregroundStyle(isBusy ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
-            .padding(.horizontal, placement == .inline ? 10 : 12)
+            .padding(.horizontal, placement == .inline ? 10 : 14)
             .frame(height: 32)
             .background(connectBackground, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(PressScaleButtonStyle(scale: 0.95))
-        .layoutPriority(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .layoutPriority(2)
         .animation(.easeOut(duration: 0.18), value: store.connectionState)
         .accessibilityLabel(isConnected ? "Отключить VPN" : "Подключить VPN")
     }
@@ -110,13 +116,13 @@ struct TunnelDockBar: View {
         Button {
             Task { await store.pingSelectedNode() }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 if store.isPingingSelected {
                     ProgressView()
                         .controlSize(.mini)
                 } else {
                     Image(systemName: "bolt.fill")
-                        .font(.caption2.weight(.semibold))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(store.selectedLatencyMs != nil ? Appearance.latencyColor(store.selectedLatencyMs) : .secondary)
                 }
                 Text(pingLabel)
@@ -124,10 +130,9 @@ struct TunnelDockBar: View {
                     .monospacedDigit()
                     .foregroundStyle(store.selectedLatencyMs != nil ? Appearance.latencyColor(store.selectedLatencyMs) : .primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
                     .contentTransition(.numericText())
             }
-            .frame(maxWidth: .infinity, minHeight: 34)
+            .frame(minHeight: 34)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle(scale: 0.95))
@@ -146,7 +151,7 @@ struct TunnelDockBar: View {
         Button {
             store.toggleSpeedTest()
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 if store.isRunningSpeedTest {
                     ProgressView()
                         .controlSize(.mini)
@@ -160,10 +165,9 @@ struct TunnelDockBar: View {
                     .monospacedDigit()
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
                     .contentTransition(.numericText())
             }
-            .frame(maxWidth: .infinity, minHeight: 34)
+            .frame(minHeight: 34)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle(scale: 0.95))

@@ -18,12 +18,16 @@ struct AddServerSheet: View {
     @Environment(VPNStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
-    @State private var mode: Mode = .link
+    @State private var mode: Mode
     @State private var rawInput = ""
     @State private var subName = ""
     @State private var subURL = ""
     @State private var isSubmitting = false
     @State private var localError: String?
+
+    init(initialMode: Mode = .link) {
+        _mode = State(initialValue: initialMode)
+    }
 
     private var canSubmit: Bool {
         if mode == .link {
@@ -47,13 +51,13 @@ struct AddServerSheet: View {
                 if mode == .link {
                     Section {
                         TextEditor(text: $rawInput)
-                            .font(.system(.subheadline, design: .monospaced))
-                            .frame(minHeight: 140)
+                            .font(.subheadline)
+                            .frame(minHeight: 130)
                             .writingToolsBehavior(.disabled)
                     } header: {
-                        Text("Ссылка или конфиг")
+                        Text("Ссылка")
                     } footer: {
-                        Text("Вставьте ссылку сервера или конфигурацию sing-box.")
+                        Text("Вставьте ссылку доступа или конфигурацию.")
                     }
                 } else {
                     Section("Подписка") {

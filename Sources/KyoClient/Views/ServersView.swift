@@ -6,7 +6,7 @@ import UIKit
 struct ServersView: View {
     @Environment(VPNStore.self) private var store
     @State private var search = ""
-    @State private var showingAddSheet = false
+    @State private var addSheetMode: AddServerSheet.Mode?
     @State private var collapsedSections: Set<String> = []
 
     private var filteredNodes: [ServerNode] {
@@ -15,7 +15,6 @@ struct ServersView: View {
         return store.nodes.filter {
             $0.name.localizedCaseInsensitiveContains(query)
                 || $0.server.localizedCaseInsensitiveContains(query)
-                || $0.proto.displayName.localizedCaseInsensitiveContains(query)
         }
     }
 
@@ -54,8 +53,8 @@ struct ServersView: View {
             }
             .navigationTitle("Серверы")
             .toolbar { toolbarContent }
-            .sheet(isPresented: $showingAddSheet) {
-                AddServerSheet()
+            .sheet(item: $addSheetMode) { mode in
+                AddServerSheet(initialMode: mode)
             }
         }
     }
@@ -78,9 +77,25 @@ struct ServersView: View {
         }
 
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Добавить", systemImage: "plus") {
-                showingAddSheet = true
+            Menu {
+                addMenuItems
+            } label: {
+                Image(systemName: "plus")
             }
+            .accessibilityLabel("Добавить")
+        }
+    }
+
+    @ViewBuilder
+    private var addMenuItems: some View {
+        Button("Из буфера обмена", systemImage: "doc.on.clipboard") {
+            pasteFromClipboard()
+        }
+        Button("Ввести вручную", systemImage: "square.and.pencil") {
+            addSheetMode = .link
+        }
+        Button("Подписка по ссылке", systemImage: "link") {
+            addSheetMode = .subscription
         }
     }
 
@@ -90,8 +105,12 @@ struct ServersView: View {
         } description: {
             Text("Добавьте сервер или подписку для подключения.")
         } actions: {
-            Button("Добавить") {
-                showingAddSheet = true
+            Menu {
+                addMenuItems
+            } label: {
+                Text("Добавить")
+                    .font(.body.weight(.semibold))
+                    .padding(.horizontal, 12)
             }
             .buttonStyle(.glassProminent)
         }
@@ -132,7 +151,7 @@ struct ServersView: View {
             if !manualNodes.isEmpty {
                 let key = "manual"
                 let isExpanded = !collapsedSections.contains(key)
-                let title = store.subscriptions.isEmpty ? "Серверы" : "Вручную"
+                let title = store.subscriptions.isEmpty ? "Серверы" : "Добавленные"
 
                 ServerSectionHeader(
                     title: title,
@@ -213,6 +232,29 @@ struct ServersView: View {
             }
         }
     }
+
+    private func pasteFromClipboard() {
+        guard let text = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else {
+            store.showToast("Буфер обмена пуст")
+            return
+        }
+        if text.hasPrefix("https://") || text.hasPrefix("http://") {
+            Task {
+                do {
+                    _ = try await store.addSubscription(name: "", urlString: text)
+                } catch {
+                    store.activeError = error.localizedDescription
+                }
+            }
+        } else {
+            do {
+                _ = try store.importNodes(from: text)
+            } catch {
+                store.activeError = error.localizedDescription
+            }
+        }
+    }
 }
 
 private struct ServerSectionHeader: View {
@@ -272,29 +314,17 @@ private struct ServerRow: View {
     let onCopyURI: () -> Void
     let onDelete: () -> Void
 
-    private var shortCode: String {
-        switch node.proto {
-        case .vless: return "VL"
-        case .vmess: return "VM"
-        case .trojan: return "TR"
-        case .shadowsocks: return "SS"
-        case .hysteria2: return "HY2"
-        case .tuic: return "TU"
-        case .customJSON: return "JS"
-        }
-    }
-
     private var subtitle: String {
         if node.proto == .customJSON {
-            return "Конфигурация"
+            return "Своя конфигурация"
         }
-        return "\(node.proto.displayName)  \(node.server)"
+        return node.server
     }
 
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 12) {
-                protocolBadge
+                serverBadge
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
@@ -329,19 +359,18 @@ private struct ServerRow: View {
             Button(isConnectedHere ? "Отключить" : "Подключиться", systemImage: isConnectedHere ? "stop.circle" : "power", action: onToggleConnect)
             Button("Проверить пинг", systemImage: "bolt", action: onPing)
             if node.originalURI != nil {
-                Button("Скопировать ссылку", systemImage: "doc.on.doc", action: onCopyURI)
+                Button("Скопировать", systemImage: "doc.on.doc", action: onCopyURI)
             }
             Divider()
             Button("Удалить", systemImage: "trash", role: .destructive, action: onDelete)
         }
     }
 
-    private var protocolBadge: some View {
+    private var serverBadge: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return ZStack(alignment: .topTrailing) {
-            Text(shortCode)
-                .font(.caption.weight(.semibold))
-                .monospaced()
+            Image(systemName: "globe")
+                .font(.callout.weight(.medium))
                 .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 .frame(width: 40, height: 40)
                 .background(

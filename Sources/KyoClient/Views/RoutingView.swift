@@ -17,23 +17,23 @@ struct RoutingView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    Toggle("Обход локальной сети", isOn: $bindableStore.settings.bypassLAN)
-                    Toggle("Сайты .ru напрямую", isOn: $bindableStore.settings.bypassLocalRU)
+                    Toggle("Локальная сеть напрямую", isOn: $bindableStore.settings.bypassLAN)
+                    Toggle("Российские сайты напрямую", isOn: $bindableStore.settings.bypassLocalRU)
                 } header: {
-                    Text("Маршрутизация")
+                    Text("Режим")
                 } footer: {
                     Text(store.settings.routingMode.subtitle)
                 }
 
                 Section("DNS") {
-                    Picker("Сервер DNS", selection: $bindableStore.settings.dnsPreset) {
+                    Picker("DNS", selection: $bindableStore.settings.dnsPreset) {
                         ForEach(DNSPreset.allCases) { preset in
                             Text(preset.title).tag(preset)
                         }
                     }
 
                     if store.settings.dnsPreset == .custom {
-                        TextField("1.1.1.1 или https://…", text: $bindableStore.settings.customDNSServer)
+                        TextField("1.1.1.1", text: $bindableStore.settings.customDNSServer)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .onSubmit {
@@ -67,7 +67,7 @@ struct RoutingView: View {
                 }
 
                 Section {
-                    NavigationLink("Расширенные параметры") {
+                    NavigationLink("Дополнительно") {
                         AdvancedRoutingView()
                     }
                 }
@@ -90,8 +90,8 @@ private struct AdvancedRoutingView: View {
         @Bindable var bindableStore = store
 
         Form {
-            Section("Туннель") {
-                Toggle("Sniffing протоколов", isOn: $bindableStore.settings.enableSniffing)
+            Section("Параметры сети") {
+                Toggle("Определение доменов", isOn: $bindableStore.settings.enableSniffing)
                 Toggle("IPv6", isOn: $bindableStore.settings.enableIPv6)
                 Stepper(value: $bindableStore.settings.mtu, in: 1280...1500, step: 20) {
                     LabeledContent("MTU", value: "\(store.settings.mtu)")
@@ -113,7 +113,7 @@ private struct AdvancedRoutingView: View {
                 }
             }
         }
-        .navigationTitle("Расширенные")
+        .navigationTitle("Дополнительно")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

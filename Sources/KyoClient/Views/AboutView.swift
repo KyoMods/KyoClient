@@ -20,8 +20,8 @@ struct AboutView: View {
     private let credits: [Credit] = [
         .init(name: "nurssssky", role: "Разработчик", githubUser: "nurssssky", url: URL(string: "https://github.com/nurssssky")!),
         .init(name: "KyoMods", role: "KyoClient", githubUser: "KyoMods", url: URL(string: "https://github.com/KyoMods/KyoClient")!),
-        .init(name: "sing-box", role: "Ядро (Libbox v1.14.11)", githubUser: "SagerNet", url: URL(string: "https://github.com/SagerNet/sing-box")!),
-        .init(name: "Xray-core", role: "Ядро (скоро)", githubUser: "XTLS", url: URL(string: "https://github.com/XTLS/Xray-core")!),
+        .init(name: "sing-box", role: "Туннель", githubUser: "SagerNet", url: URL(string: "https://github.com/SagerNet/sing-box")!),
+        .init(name: "Xray", role: "Скоро", githubUser: "XTLS", url: URL(string: "https://github.com/XTLS/Xray-core")!),
     ]
 
     private var versionText: String {
