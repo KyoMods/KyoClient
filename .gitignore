@@ -33,3 +33,7 @@ SDKs/
 *.mobileprovision
 *.cer
 .env
+
+# Python
+__pycache__/
+*.pyc
