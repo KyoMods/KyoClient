@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 KyoMods
+
 // swiftc Sources/KyoShared/VPNModels.swift Sources/KyoShared/XrayConfigBuilder.swift Tests/XrayConfigBuilderTests.swift -o /tmp/kyo-xray-tests && /tmp/kyo-xray-tests
 import Foundation
 

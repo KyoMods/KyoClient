@@ -29,3 +29,15 @@
 ./build.sh
 SIGN_PASSWORD="<пароль_p12>" ./sign_and_install.sh
 ```
+
+## Лицензия
+
+Copyright (C) 2026 KyoMods.
+
+Код KyoClient распространяется под лицензией [GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)](LICENSE).
+
+Сторонние компоненты сохраняют собственные лицензии:
+- `SagerNet/sing-box` — GPL-3.0-or-later
+- `XTLS/Xray-core` — MPL-2.0
+- `XTLS/libXray` — MIT
+- `lipis/flag-icons` (`Resources/Flags/`) — MIT

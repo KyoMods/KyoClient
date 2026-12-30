@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 KyoMods
+
 // swiftc Sources/KyoClient/Store/SubscriptionRequest.swift Tests/SubscriptionRequestTests.swift -o /tmp/kyo-hwid-tests && /tmp/kyo-hwid-tests
 import Foundation
 #if canImport(FoundationNetworking)
