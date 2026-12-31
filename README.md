@@ -11,7 +11,8 @@
 ## Идентификаторы
 
 - App Bundle ID: `app.kyoclient.ios`
-- Tunnel Extension Bundle ID: `app.kyoclient.ios.tunnel`
+- Tunnel Extension (`KyoTunnel`) Bundle ID: `app.kyoclient.ios.tunnel`
+- Xray Tunnel Extension (`KyoXrayTunnel`) Bundle ID: `app.kyoclient.ios.xray-tunnel`
 - App Group: `group.app.kyoclient.ios`
 
 При переподписи другим `.mobileprovision` приложение автоматически читает реальный `CFBundleIdentifier` расширения из `PlugIns/*.appex/Info.plist` и доступный App Group.
@@ -27,8 +28,11 @@
 
 ```bash
 ./build.sh
-SIGN_PASSWORD="<пароль_p12>" ./sign_and_install.sh
 ```
+
+Скрипт `./build.sh` собирает релизную сборку через `xtool`, вырезает статические фреймворки (`Libbox.framework`, `LibXray.framework`) из `Frameworks/`, проверяет линковку обоих расширений (`KyoTunnel` и `KyoXrayTunnel`) и упаковывает **неподписанный** `KyoClient.ipa` (сжатый через `zip`, ~40 MiB) для дальнейшей подписи отдельным профилем (`app.kyoclient.ios`, `app.kyoclient.ios.tunnel`, `app.kyoclient.ios.xray-tunnel`).
+
+Для локальной подписи и установки через `zsign`/`ideviceinstaller` в репозитории также есть вспомогательный скрипт `./sign_and_install.sh` (`SIGN_PASSWORD="<пароль_p12>" ./sign_and_install.sh`). Он формирует `KyoClient-signed.ipa` без сжатия бинарников (`~117 MiB`).
 
 ## Лицензия
 
