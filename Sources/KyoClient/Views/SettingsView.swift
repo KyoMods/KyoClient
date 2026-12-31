@@ -153,6 +153,12 @@ struct SettingsView: View {
                 Button("Сбросить профиль VPN", role: .destructive) {
                     showResetConfirm = true
                 }
+            } footer: {
+                Text("KyoClient \(AppIdentity.modVersion)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 8)
             }
         }
         .navigationTitle("Настройки")

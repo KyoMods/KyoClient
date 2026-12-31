@@ -4,6 +4,7 @@
 import Foundation
 
 public enum AppIdentity {
+    public static let modVersion = "v1"
     public static let defaultAppBundleID = "app.kyoclient.ios"
     public static let defaultTunnelBundleID = "app.kyoclient.ios.tunnel"
     public static let defaultXrayTunnelBundleID = "app.kyoclient.ios.xray-tunnel"
